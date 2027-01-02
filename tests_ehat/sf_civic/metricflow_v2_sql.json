@@ -38,6 +38,9 @@
   "default_join_path_filter": {
     "not_compiled": "Fact \"legacy\".\"traffic_crashes\" does not provide role \"legacy\".\"metrics\".\"neighborhood\", so its metrics can't be grouped or filtered by \"neighborhood\". Leave \"neighborhood\" out of the query, or query only metrics whose facts provide it"
   },
+  "default_join_path_filter_on_filled_dates": {
+    "not_compiled": "Fact \"legacy\".\"evictions\" does not provide role \"legacy\".\"metrics\".\"neighborhood\", so its metrics can't be grouped or filtered by \"neighborhood\". Leave \"neighborhood\" out of the query, or query only metrics whose facts provide it"
+  },
   "default_join_path_of_each_metric": {
     "not_compiled": "its `neighborhood` isn't a role of the constellation"
   },

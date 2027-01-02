@@ -387,8 +387,8 @@ semantic_model:
     - {name: customer, type: foreign, expr: customer_id}
 """
 )
-# A sale has the customer after the account. In another table, it also has an address, which needs one join too many from the
-# sales themselves. So `no_default_path_to` is only useful for metrics that need a sale first.
+# A sale has the customer after the account. In another table, it also has an address, which needs one join too many. So
+# `no_default_path_to` isn't useful, but it still applies.
 _MODELS_WITH_SECOND_TABLE = """---
 semantic_model:
   name: sales
@@ -462,20 +462,20 @@ semantic_model:
         (
             _MODELS_WITH_LONG_DEFAULT,
             "refunds",
-            "After `sale`: `bill`, `cart` (default). After `sale`, `cart`: `basket`.",
+            "After `sale`: `bill`, `cart` (default, but needs too many joins).",
             _BILL_AS_DEFAULT,
         ),
         # Here, the default that is too long has another choice, and that one can't help.
         (
             _MODELS_WITH_LONG_CHOICE,
             "refunds",
-            "After `sale`: `bill`, `cart` (default). After `sale`, `cart`: `basket` (default), `parcel`.",
+            "After `sale`: `bill`, `cart` (default, but needs too many joins).",
             _BILL_AS_DEFAULT,
         ),
         (
             _MODELS_WITH_LONG_CHOICE.replace("expr: basket_id, default_path_to: [customer]}", "expr: basket_id}"),
             "refunds",
-            "After `sale`: `bill`, `cart` (default). After `sale`, `cart`: `basket`, `parcel`.",
+            "After `sale`: `bill`, `cart` (default, but needs too many joins).",
             _BILL_AS_DEFAULT,
         ),
         # The metric chooses the first place, and not the next one.

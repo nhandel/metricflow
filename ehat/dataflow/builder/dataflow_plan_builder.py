@@ -5,7 +5,7 @@ import itertools
 import logging
 import time
 from dataclasses import replace
-from typing import Dict, FrozenSet, Iterable, List, Optional, Sequence, Set, Tuple, Union
+from typing import Callable, Dict, FrozenSet, Iterable, List, Optional, Sequence, Set, Tuple, Union
 
 from ehat_semantics.dag.ehat_dag import DagId
 from ehat_semantics.dag.id_prefix import StaticIdPrefix
@@ -18,6 +18,7 @@ from ehat_semantics.errors.error_classes import (
 from ehat_semantics.filters.time_constraint import TimeRangeConstraint
 from ehat_semantics.model.semantic_manifest_lookup import SemanticManifestLookup
 from ehat_semantics.model.semantics.element_filter import GroupByItemSetFilter
+from ehat_semantics.model.semantics.metric_lookup import MetricLookup
 from ehat_semantics.model.semantics.simple_metric_input import SimpleMetricInput
 from ehat_semantics.naming.linkable_spec_name import StructuredLinkableSpecName
 from ehat_semantics.query.group_by_item.filter_spec_resolution.filter_location import WhereFilterLocation
@@ -932,6 +933,96 @@ class DataflowPlanBuilder:
             )
 
         return compute_metrics_node
+
+    def _find_other_names_in_filters(
+        self,
+        metric_spec: MetricSpec,
+        query_properties: MetricQueryPropertySet,
+        filter_spec_factory: WhereFilterSpecFactory,
+    ) -> Sequence[LinkableInstanceSpec]:
+        """Return the names in filters that are another name for one of the group-by items, if dates are filled."""
+        metric = self._metric_lookup.get_metric(metric_spec.reference)
+        metric_inputs = MetricLookup.metric_inputs(metric, include_conversion_metric_input=True)
+        group_by_specs = query_properties.group_by_item_specs
+        name_to_simple_input = self._manifest_object_lookup.simple_metric_name_to_input
+        if not any(
+            name_to_simple_input[name].join_to_timespine
+            for name in (metric.name, *(metric_input.name for metric_input in metric_inputs))
+            if name in name_to_simple_input
+        ) or group_by_specs.isdisjoint(
+            self._metric_lookup.get_aggregation_time_dimension_specs(metric_reference=metric_spec.reference)
+        ):
+            return ()
+
+        # These metrics have a single input for group-by items.
+        (simple_metric,) = self._metric_lookup.get_simple_metrics(metric_spec.reference)
+        metric_reference = MetricReference(simple_metric.name)
+        locations_and_filters = (
+            # The filter of a simple metric itself isn't applied again after the dates are filled.
+            *(
+                ((WhereFilterLocation.for_metric(metric_spec.reference), metric.filter),)
+                if metric.type is not MetricType.SIMPLE
+                else ()
+            ),
+            *(
+                (WhereFilterLocation.for_input_metric(metric_input.as_reference), metric_input.filter)
+                for metric_input in MetricLookup.metric_inputs(metric, include_conversion_metric_input=False)
+            ),
+        )
+        filter_specs = itertools.chain(
+            *(spec.where_filter_specs for spec in (metric_spec, *query_properties.input_offsets)),
+            *(
+                filter_spec_factory.create_from_where_filter_intersection(
+                    filter_location=location, filter_intersection=filter_intersection
+                )
+                for location, filter_intersection in locations_and_filters
+            ),
+        )
+
+        def _get_column_spec(spec: LinkableInstanceSpec) -> LinkableInstanceSpec:
+            full_spec = self._get_spec_with_full_name(metric_reference, spec)
+            *entity_names, element_name = self._metric_lookup.find_column_name(
+                simple_metric,
+                tuple(entity_link.element_name for entity_link in full_spec.entity_links) + (full_spec.element_name,),
+            )
+            return replace(
+                full_spec,
+                element_name=element_name,
+                entity_links=tuple(EntityReference(entity_name) for entity_name in entity_names),
+            )
+
+        group_by_column_specs = {_get_column_spec(spec) for spec in group_by_specs}
+        return tuple(
+            dict.fromkeys(
+                spec
+                for filter_spec in filter_specs
+                for spec in filter_spec.linkable_specs
+                if spec not in group_by_specs and _get_column_spec(spec) in group_by_column_specs
+            )
+        )
+
+    def _build_with_filter_names(
+        self,
+        build_output_node: Callable[[MetricQueryPropertySet], DataflowPlanNode],
+        metric_spec: MetricSpec,
+        query_properties: MetricQueryPropertySet,
+        filter_spec_factory: WhereFilterSpecFactory,
+    ) -> DataflowPlanNode:
+        """Also group by the filter's name for a group-by item, as filters on filled dates compare the names.
+
+        e.g. a filter for `customer__country` in a query by `order__customer__country`, if that's the path of the metric. Both
+        names have the same values, so the groups don't change.
+        """
+        other_names = self._find_other_names_in_filters(metric_spec, query_properties, filter_spec_factory)
+        if not other_names:
+            return build_output_node(query_properties)
+        group_by_specs = query_properties.group_by_item_specs
+        return SelectorNode.create(
+            parent_node=build_output_node(
+                replace(query_properties, group_by_item_specs=FrozenOrderedSet((*group_by_specs, *other_names)))
+            ),
+            include_specs=InstanceSpecSet.create_from_specs((metric_spec, *group_by_specs)),
+        )
 
     def _build_simple_metric_output_node(
         self,
@@ -3391,11 +3482,16 @@ class DataflowPlanBuilder:
                 else:
                     simple_metric_node = self._simple_metric_node_cache.set_and_get(
                         key=build_node_input,
-                        value=self._dataflow_plan_builder._build_simple_metric_output_node(
+                        value=self._dataflow_plan_builder._build_with_filter_names(
+                            lambda query_properties: self._dataflow_plan_builder._build_simple_metric_output_node(
+                                metric_spec=simple_metric_spec,
+                                query_properties=query_properties,
+                                filter_spec_factory=self._filter_spec_factory,
+                                option_set=self._option_set,
+                            ),
                             metric_spec=simple_metric_spec,
                             query_properties=node.query_properties,
                             filter_spec_factory=self._filter_spec_factory,
-                            option_set=self._option_set,
                         ),
                     )
                 simple_metric_nodes.append(simple_metric_node)
@@ -3407,20 +3503,30 @@ class DataflowPlanBuilder:
 
         @override
         def visit_cumulative_metric_query_node(self, node: CumulativeMetricQueryNode) -> DataflowPlanNode:
-            return self._dataflow_plan_builder._build_cumulative_metric_output_node(
+            return self._dataflow_plan_builder._build_with_filter_names(
+                lambda query_properties: self._dataflow_plan_builder._build_cumulative_metric_output_node(
+                    metric_spec=node.metric_spec,
+                    query_properties=query_properties,
+                    filter_spec_factory=self._filter_spec_factory,
+                    option_set=self._option_set,
+                ),
                 metric_spec=node.metric_spec,
                 query_properties=node.query_properties,
                 filter_spec_factory=self._filter_spec_factory,
-                option_set=self._option_set,
             )
 
         @override
         def visit_conversion_metric_query_node(self, node: ConversionMetricQueryNode) -> DataflowPlanNode:
-            return self._dataflow_plan_builder._build_conversion_metric_output_node(
+            return self._dataflow_plan_builder._build_with_filter_names(
+                lambda query_properties: self._dataflow_plan_builder._build_conversion_metric_output_node(
+                    metric_spec=node.metric_spec,
+                    query_properties=query_properties,
+                    filter_spec_factory=self._filter_spec_factory,
+                    option_set=self._option_set,
+                ),
                 metric_spec=node.metric_spec,
                 query_properties=node.query_properties,
                 filter_spec_factory=self._filter_spec_factory,
-                option_set=self._option_set,
             )
 
         @override
