@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
+from typing import Optional
 
+from ehat_semantics.model.linkable_element_property import GroupByItemProperty
+from ehat_semantics.model.semantics.element_filter import GroupByItemSetFilter
 from ehat_semantics.model.semantics.linkable_element import LinkableElementType
 from ehat_semantics.model.semantics.top_level_dimension_lookup import TopLevelDimensionLookup
 from ehat_semantics.semantic_graph.trie_resolver.dunder_name_trie import DunderNameTrie, MutableDunderNameTrie
@@ -20,6 +24,56 @@ def add_top_level_dimensions(trie: DunderNameTrie, lookup: TopLevelDimensionLook
         return trie
     new_trie = trie.mutable_copy()
     _add_names(new_trie, lookup)
+    return new_trie
+
+
+def add_dimensions_from_metrics(
+    trie: DunderNameTrie,
+    key_trie: DunderNameTrie,
+    lookup: TopLevelDimensionLookup,
+    set_filter: Optional[GroupByItemSetFilter],
+) -> DunderNameTrie:
+    """Return the trie with the names of the top-level dimensions that only use metrics, e.g. `customer__customer_group`.
+
+    Those only need the key of the entity, which is in `key_trie`. e.g. `customer` in orders, also if no semantic model has a row
+    for each customer.
+    """
+    new_trie = trie.mutable_copy()
+    for key_items, is_clear in ((key_trie.name_items(), True), (key_trie.ambiguous_name_items(), False)):
+        for key_name, key_descriptor in key_items:
+            # In orders, `order__customer` is another name for `customer`, and only the short one has dimensions.
+            if key_descriptor.element_type is not LinkableElementType.ENTITY or (
+                len(key_name) > 1 and GroupByItemProperty.LOCAL in key_descriptor.element_properties
+            ):
+                continue
+            descriptor = replace(
+                key_descriptor,
+                element_type=LinkableElementType.DIMENSION,
+                element_properties=(
+                    GroupByItemProperty.JOINED,
+                    *((GroupByItemProperty.MULTI_HOP,) if len(key_name) > 1 else ()),
+                ),
+            )
+            for dimension in lookup.get_for_query_entity(key_name[-1]):
+                # e.g. `buyer__customer` is another name for the `buyer`.
+                is_other_name = (
+                    len(key_name) > 1
+                    and key_name[-1] == dimension.entity
+                    and dimension in lookup.get_for_query_entity(key_name[-2])
+                )
+                is_allowed = set_filter is None or set_filter.allow(dimension.name, descriptor.element_properties)
+                if len(dimension.dimensions) > 0 or is_other_name or not is_allowed:
+                    continue
+                entity_trie = new_trie
+                for name_element in key_name:
+                    entity_trie = entity_trie.name_element_to_next_trie_dict.setdefault(
+                        name_element, MutableDunderNameTrie()
+                    )
+                (
+                    entity_trie.name_element_to_descriptor_dict
+                    if is_clear
+                    else entity_trie.ambiguous_name_element_to_descriptor_dict
+                )[dimension.name] = descriptor
     return new_trie
 
 

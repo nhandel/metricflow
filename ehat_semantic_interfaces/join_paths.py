@@ -83,6 +83,13 @@ class JoinPathLookup:
         self._top_level_dimension_names = frozenset(
             (dimension.entity, dimension.name) for dimension in top_level_dimensions
         )
+        # A dimension that only uses metrics needs the key of the entity, but no semantic model for it.
+        self._entity_names_with_dimension = frozenset(
+            (
+                *(entity_name for entity_name, _ in self._aggregated_dimension_names),
+                *(dimension.entity for dimension in top_level_dimensions if len(dimension.dimensions) == 0),
+            )
+        )
         # The results are for a few hundred places at most, and they're the same for each query.
         self.find_steps = lru_cache(maxsize=None)(self._find_steps)
 
@@ -109,10 +116,7 @@ class JoinPathLookup:
             if entity.reference.element_name == entity_name:
                 joined_entity_names.add(entity.name)
                 model_names.update(self._joined_model_names[(model.name, entity_name)])
-        has_aggregated_dimension = any(
-            entity_name in joined_entity_names for entity_name, _ in self._aggregated_dimension_names
-        )
-        if not model_names and not has_aggregated_dimension:
+        if not model_names and self._entity_names_with_dimension.isdisjoint(joined_entity_names):
             return None
         # A name is only a role of one entity, which is checked by another validation rule.
         return JoinPlace(model_names=tuple(sorted(model_names)), joined_entity_name=min(joined_entity_names))

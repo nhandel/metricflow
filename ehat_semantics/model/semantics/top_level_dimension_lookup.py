@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 
 class TopLevelDimensionLookup:
-    """Finds the dimensions that are calculated from other dimensions, e.g. `order_kind` of an `order`."""
+    """Finds the dimensions that are calculated from other dimensions and metrics, e.g. `order_kind` of an `order`."""
 
     def __init__(self, semantic_manifest: SemanticManifest) -> None:  # noqa: D107
         entity_name_to_query_names: defaultdict[str, set[str]] = defaultdict(set)
@@ -32,6 +32,11 @@ class TopLevelDimensionLookup:
     def has_dimensions(self) -> bool:
         """Return whether the manifest has a top-level dimension."""
         return len(self._dimensions) > 0
+
+    @property
+    def has_dimensions_from_metrics(self) -> bool:
+        """Return whether there is a dimension that only uses metrics, so that the key of the entity is enough for it."""
+        return any(len(dimension.dimensions) == 0 for dimension in self._dimensions)
 
     def get_for_query_entity(self, query_name: str) -> Sequence[TopLevelDimension]:
         """Return the dimensions for the name of an entity in queries, which can be a role. e.g. `first_order`."""
