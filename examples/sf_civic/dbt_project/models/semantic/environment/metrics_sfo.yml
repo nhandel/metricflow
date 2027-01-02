@@ -70,7 +70,7 @@ metrics:
     denominator: sfo_passengers
 - name: sfo_passengers_ytd
   label: SFO Passengers Year to Date
-  description: Calendar year-to-date passengers. After the last loaded month the total stays flat until the year ends.
+  description: "SFO passengers from January 1 to each month. The loaded data starts in July 2026 in the usual build, so 2026 is not the whole year. After the last loaded month the total stays flat until the year ends."
   type: cumulative
   type_params:
     measure: sfo_passenger_sum
@@ -84,7 +84,7 @@ metrics:
         non_additive_dims: *id001
 - name: sfo_passengers_trailing_3m
   label: SFO Passengers Trailing 3 Months
-  description: Passengers in the three months ending in the month. The first two and the months after the last loaded one cover fewer months.
+  description: "SFO passengers in the 3 months that end in each month. The loaded data starts in July 2026 in the usual build, so the first 2 months cover fewer, as do months after the last loaded one."
   type: cumulative
   type_params:
     measure: sfo_passenger_sum

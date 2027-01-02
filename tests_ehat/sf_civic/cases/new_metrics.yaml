@@ -1,0 +1,39 @@
+# Days to issue a permit, the length of a bike ride, the number of 911 calls and the place of a speed camera.
+
+- name: permit_issuance_days
+  about: "The median of the days from filing to issue. A permit that isn't issued is ignored."
+  metrics: [median_permit_issuance_days]
+  columns: [median_permit_issuance_days]
+  rows:
+    - [15.5]
+
+- name: bike_ride_length
+  metrics: [median_bike_ride_minutes, avg_bike_ride_minutes]
+  columns: [median_bike_ride_minutes, avg_bike_ride_minutes]
+  rows:
+    - [10, 10.2]
+
+- name: calls_and_units
+  about: "Two units on one call are one call."
+  metrics: [fire_911_calls, fire_ems_dispatches]
+  columns: [fire_911_calls, fire_ems_dispatches]
+  rows:
+    - [4, 6]
+
+- name: speed_camera_place
+  metrics: [speed_camera_citations]
+  group_by: [speed_camera_day__camera_location]
+  columns: [speed_camera_day__camera_location, speed_camera_citations]
+  rows:
+    - ["EB 2100 block of SLOAT BLVD", 1]
+    - ["NB 700 block of SAN JOSE AVE", 7]
+    - ["SB 2000 block of SAN JOSE AVE", 5]
+
+- name: fire_percentiles_of_emergencies
+  about: "The median and the discrete percentile are on the table that has the priority."
+  metrics: [median_fire_response_seconds, fire_response_seconds_p90_discrete]
+  group_by: [fire_dispatch__priority]
+  columns: [fire_dispatch__priority, median_fire_response_seconds, fire_response_seconds_p90_discrete]
+  rows:
+    - ["2", 1000, 1000]
+    - ["3", 150, 240]

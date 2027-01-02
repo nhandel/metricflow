@@ -222,7 +222,7 @@ semantic_models:
       - name: pipeline_snapshot_date
         type: time
         expr: snapshot_date
-        type_params: { time_granularity: quarter }
+        type_params: { time_granularity: day }
       - name: pipeline_status
         type: categorical
       - name: status_order

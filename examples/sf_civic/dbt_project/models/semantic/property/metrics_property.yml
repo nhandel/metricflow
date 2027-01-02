@@ -140,7 +140,7 @@ metrics:
         non_additive_dims: *stock_dims_1
 - name: assessed_value_per_sqft
   label: Assessed Value per Square Foot
-  description: Land plus improvements per square foot of floor area. Assessed, not market, value.
+  description: "Land plus improvements per square foot of floor area. Assessed, not market, value. Sampled presets (dev, recent, medium) are not citywide."
   type: ratio
   type_params:
     numerator: area_covered_assessed_value
@@ -216,7 +216,7 @@ metrics:
     measure: implied_turnover_sum
 - name: implied_turnover_rate
   label: Implied Turnover Rate
-  description: Implied turnover parcels divided by parcel roll observations. Over several rolls every parcel roll weighs the same, so larger rolls count for more than in an average of yearly rates.
+  description: "Implied turnover parcels divided by parcel roll observations. Over several rolls every parcel roll weighs the same, so larger rolls count for more than in an average of yearly rates. Sampled presets (dev, recent, medium) are not citywide."
   type: ratio
   type_params:
     numerator: implied_turnover_parcels
@@ -235,7 +235,7 @@ metrics:
     measure: above_cap_parcel_sum
 - name: reassessed_above_cap_share
   label: Share Reassessed Above Cap
-  description: Parcels reassessed above cap divided by parcels with a prior roll value.
+  description: "Parcels reassessed above cap divided by parcels with a prior roll value. Sampled presets (dev, recent, medium) are not citywide."
   type: ratio
   type_params:
     numerator: reassessed_above_cap_parcels
@@ -252,7 +252,7 @@ metrics:
         non_additive_dims: *stock_dims_1
 - name: assessed_parcel_permits_filed
   label: Building Permits Filed on Assessed Parcels
-  description: Building permits filed in the loaded permit window whose parcel is on the roll, joined by parcel and tenant. A permit covering several parcels counts once on each. Every roll of a parcel carries the same count, so this takes the latest roll in the queried period and says nothing about when in the window permits were filed. Sampled presets (dev, recent, medium) are not citywide.
+  description: "Permit applications on parcels that are on the tax roll, joined by parcel and tenant. A permit on several parcels counts once on each, and permits on other parcels are left out. It says nothing about when in the loaded data they were filed. Answers how many permits the assessed properties have. For all applications use permits_filed or funnel_permits_filed. Sampled builds (dev, recent, medium) don't cover the city."
   type: simple
   type_params:
     measure: roll_permit_filed_sum
@@ -262,7 +262,7 @@ metrics:
         non_additive_dims: *stock_dims_1
 - name: assessed_value_yoy_change
   label: Assessed Value Change vs Prior Roll
-  description: Land plus improvements minus the same figure one roll earlier. Group by metric_time__year. Empty for the first loaded roll and for roll 2022, which is before the time spine; the year after the latest roll shows as an empty row.
+  description: "Land plus improvements minus the same figure one roll earlier. Group by metric_time__year. Empty for the first loaded roll and for roll 2022, which is before the time spine; the year after the latest roll shows as an empty row. Sampled presets (dev, recent, medium) are not citywide."
   type: derived
   type_params:
     expr: assessed_land_improvement_value - prior_value
@@ -273,7 +273,7 @@ metrics:
       offset_window: 1 year
 - name: pipeline_projects
   label: Pipeline Projects
-  description: Planning cases and permits in the development pipeline. Stock at the end of the quarter before the last publication; do not add to the affordable housing pipeline.
+  description: "Planning cases and permits in the development pipeline. Stock at the end of the quarter before the last publication; do not add to the affordable housing pipeline. The day of the snapshot is September 30, 2026 in the usual build."
   type: simple
   type_params:
     measure: pipeline_project_count
@@ -299,7 +299,7 @@ metrics:
         - pipeline_project__pipeline_snapshot_date__sf_fiscal_year
 - name: pipeline_net_units
   label: Pipeline Net Units
-  description: Net new units not yet completed. Stock at the end of the quarter before the last publication; do not add to the affordable housing pipeline.
+  description: "Net new units not yet completed. Stock at the end of the quarter before the last publication; do not add to the affordable housing pipeline. The day of the snapshot is September 30, 2026 in the usual build."
   type: simple
   type_params:
     measure: pipeline_net_unit_sum
@@ -309,7 +309,7 @@ metrics:
         non_additive_dims: *stock_dims_3
 - name: pipeline_master_project_net_units
   label: Master Project Net Units
-  description: Net units held by development-agreement parent cases. Stock at the end of the quarter before the last publication; do not add to the affordable housing pipeline.
+  description: "Net units held by development-agreement parent cases. Stock at the end of the quarter before the last publication; do not add to the affordable housing pipeline. The day of the snapshot is September 30, 2026 in the usual build."
   type: simple
   type_params:
     measure: pipeline_master_net_unit_sum
@@ -319,7 +319,7 @@ metrics:
         non_additive_dims: *stock_dims_3
 - name: pipeline_net_units_excl_master
   label: Pipeline Net Units outside Master Projects
-  description: Pipeline net units without the development-agreement parent rows.
+  description: "Pipeline net units without the development-agreement parent rows. The day of the snapshot is September 30, 2026 in the usual build."
   type: derived
   type_params:
     expr: pipeline_net_units - pipeline_master_project_net_units
@@ -332,7 +332,7 @@ metrics:
         non_additive_dims: *stock_dims_3
 - name: pipeline_new_units
   label: Pipeline New Units
-  description: New units not yet completed, before subtracting demolished units. Stock at the end of the quarter before the last publication; do not add to the affordable housing pipeline.
+  description: "New units not yet completed, before subtracting demolished units. Stock at the end of the quarter before the last publication; do not add to the affordable housing pipeline. The day of the snapshot is September 30, 2026 in the usual build."
   type: simple
   type_params:
     measure: pipeline_new_unit_sum
@@ -342,7 +342,7 @@ metrics:
         non_additive_dims: *stock_dims_3
 - name: pipeline_affordable_units
   label: Pipeline Affordable Units
-  description: Affordable units in the development pipeline. Stock at the end of the quarter before the last publication; do not add to the affordable housing pipeline.
+  description: "Affordable units in the development pipeline. Stock at the end of the quarter before the last publication; do not add to the affordable housing pipeline. The day of the snapshot is September 30, 2026 in the usual build."
   type: simple
   type_params:
     measure: pipeline_affordable_unit_sum
@@ -488,19 +488,19 @@ metrics:
         - project_tier__tier_snapshot_date__sf_fiscal_year
 - name: completed_housing_permits
   label: Completed Housing Permits
-  description: Permits with a recorded completion, including demolitions and mergers that remove units.
+  description: "Permits with a recorded completion, including demolitions and mergers that remove homes. It counts permits, not homes: see housing_units_added."
   type: simple
   type_params:
     measure: completed_permit_count
 - name: housing_units_completed
   label: Net Housing Units Completed
-  description: Net units by latest completion date. Only periods with recorded completions appear. Missing periods have unknown totals.
+  description: "Net change in homes: the homes added minus the homes removed by demolitions and mergers, on permits completed in the period. For how many homes were built, use housing_units_added. Only periods with recorded completions appear, so a missing period is unknown."
   type: simple
   type_params:
     measure: completed_unit_sum
 - name: housing_units_added
   label: Housing Units Added
-  description: Units completed on permits that added housing; permits that removed units count as 0.
+  description: "How many homes were built: the homes added by permits completed in the period, by the latest completion date. Each permit counts its net gain, and a permit that removed homes counts as 0. For how much the city's housing grew, after demolitions and mergers, use housing_units_completed."
   type: simple
   type_params:
     measure: completed_unit_added_sum
@@ -537,7 +537,7 @@ metrics:
     measure: issue_to_completion_days_median
 - name: housing_units_completed_t12m
   label: Net Units Completed, Trailing 12 Months
-  description: Net units completed in the 12 months ending on each date. Dates after the last recorded completion cover an incomplete window.
+  description: "Net homes completed in the 12 months that end on each date. The calendar table starts in December 2023, so earlier months aren't returned, though the completions go back to 2005. Dates after the last recorded completion cover an incomplete window."
   type: cumulative
   type_params:
     measure: completed_unit_sum

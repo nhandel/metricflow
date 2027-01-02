@@ -429,6 +429,9 @@ semantic_models:
       - name: enforcement_date
         type: time
         type_params: { time_granularity: day }
+      - name: camera_location
+        description: "Where the camera is: direction, block and street, such as NB 700 block of SAN JOSE AVE."
+        type: categorical
       - name: camera_posted_speed
         type: categorical
         expr: posted_speed_mph

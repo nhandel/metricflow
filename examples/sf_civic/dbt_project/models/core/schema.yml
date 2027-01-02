@@ -752,7 +752,7 @@ models:
                 field: department_code
 
   - name: fct_311_cases
-    description: "SF 311 service requests with opened, closed, and updated lifecycle timestamps (real late-closing mutations), normalized to surrogate `geo_id` -> `dim_geo_hierarchy` and `tenant_id`."
+    description: "SF 311 service requests with opened, closed, and updated lifecycle timestamps (real late-closing mutations), normalized to surrogate `geo_id` -> `dim_geo_hierarchy` and `tenant_id`. Sample: the usual build loads only cases opened in the first 8 minutes of each hour, so counts aren't the city's totals. Shares and averages are fine."
     columns:
       - name: case_id
         description: "Unique 311 service request ID (primary key, D20 `subject_key`)."
@@ -827,7 +827,7 @@ models:
                 field: department_code
 
   - name: fct_311_open_backlog
-    description: "Semi-additive dense daily snapshot of open 311 cases at `(snapshot_date, geo_id, tenant_id)` grain computed via an O(N + D*G) sweep-line running sum over `(opened_date: +1, closed_date: -1)` excluding anomalous `closed_date < opened_date` cases. Summable across geographic dimensions on a single `snapshot_date`, NEVER summable across multiple days (`non_additive_dimension: snapshot_date, window_choice: max`)."
+    description: "Semi-additive dense daily snapshot of open 311 cases at `(snapshot_date, geo_id, tenant_id)` grain computed via an O(N + D*G) sweep-line running sum over `(opened_date: +1, closed_date: -1)` excluding anomalous `closed_date < opened_date` cases. Summable across geographic dimensions on a single `snapshot_date`, NEVER summable across multiple days (`non_additive_dimension: snapshot_date, window_choice: max`). Sample: the usual build loads only cases opened in the first 8 minutes of each hour, so counts aren't the city's totals. Shares and averages are fine."
     columns:
       - name: backlog_snapshot_key
         description: "Deterministic composite key (`snapshot_date|geo_id|tenant_id`)."
@@ -873,7 +873,7 @@ models:
                 field: department_code
 
   - name: fct_fire_ems_calls
-    description: "SF Fire & EMS unit dispatches with UTC-computed dispatch delay and on-scene response-time SLAs, normalized to surrogate `geo_id` -> `dim_geo_hierarchy` and `tenant_id`."
+    description: "SF Fire & EMS unit dispatches with UTC-computed dispatch delay and on-scene response-time SLAs, normalized to surrogate `geo_id` -> `dim_geo_hierarchy` and `tenant_id`. One row for each unit on each 911 call. Sample: the usual build loads only calls received in the first 15 minutes of each hour, so counts aren't the city's totals. Shares and averages are fine."
     columns:
       - name: dispatch_row_id
         description: "Unique unit-dispatch row ID (primary key)."
@@ -960,7 +960,7 @@ models:
                 field: department_code
 
   - name: fct_parking_transactions
-    description: "SFMTA parking meter revenue transactions linked via `post_id` -> `dim_parking_meters`, normalized to surrogate `geo_id` -> `dim_geo_hierarchy` and `tenant_id`."
+    description: "SFMTA parking meter revenue transactions linked via `post_id` -> `dim_parking_meters`, normalized to surrogate `geo_id` -> `dim_geo_hierarchy` and `tenant_id`. Sample: the usual build loads only sessions that start in 15 seconds of each hour, so counts aren't the city's totals. Shares and averages are fine."
     columns:
       - name: txn_id
         description: "Unique parking meter transaction ID (primary key, D20 `subject_key`)."
@@ -1026,7 +1026,7 @@ models:
                 field: department_code
 
   - name: fct_building_permits
-    description: "SF Department of Building Inspection (DBI) permits with multi-date lifecycle (`filed_date` -> `approved_date` -> `issued_date`), 30-day issuance flag, effective valuation, DBI permit-type-aware `net_new_units`, normalized to surrogate `geo_id` -> `dim_geo_hierarchy` and `tenant_id`."
+    description: "SF Department of Building Inspection (DBI) permits with multi-date lifecycle (`filed_date` -> `approved_date` -> `issued_date`), 30-day issuance flag, effective valuation, DBI permit-type-aware `net_new_units`, normalized to surrogate `geo_id` -> `dim_geo_hierarchy` and `tenant_id`. One row for each permit record of the city's file, not one for each permit: a permit number can have several records, such as one for each address."
     columns:
       - name: permit_record_id
         description: "Unique DBI permit record ID (primary key, D20 `subject_key`)."
@@ -1061,6 +1061,8 @@ models:
         description: "Integer boolean (`1`/`0`): `1` when `issued_date is not null`."
       - name: is_issued_within_30d
         description: "Integer boolean (`1`/`0`): `1` when `issued_date` is between `filed_date` and `filed_date + 30 days` inclusive."
+      - name: days_to_issue
+        description: "Days from `filed_date` to `issued_date`; null when the permit isn't issued."
       - name: estimated_cost_usd
         description: "Applicant-estimated construction cost in USD (coalesced to `0.0`)."
       - name: effective_cost_usd
@@ -1163,7 +1165,7 @@ models:
         description: '{{ doc("pii_nullify") }} WGS84 longitude.'
 
   - name: fct_bike_trips
-    description: "Bay Wheels SF bike-share trips normalized to origin (`start_geo_id`) and destination (`end_geo_id`) surrogate keys pointing to `dim_geo_hierarchy`, with origin-derived regional `tenant_id`."
+    description: "Bay Wheels SF bike-share trips normalized to origin (`start_geo_id`) and destination (`end_geo_id`) surrogate keys pointing to `dim_geo_hierarchy`, with origin-derived regional `tenant_id`. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals."
     columns:
       - name: ride_id
         description: "Unique Bay Wheels ride ID (primary key, D20 `subject_key`)."

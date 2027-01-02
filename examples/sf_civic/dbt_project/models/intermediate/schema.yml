@@ -338,6 +338,8 @@ models:
         description: "Integer boolean (`1`/`0`): `1` when `issued_date is not null`."
       - name: is_issued_within_30d
         description: "Integer boolean (`1`/`0`): `1` when issued within 30 days of filing."
+      - name: days_to_issue
+        description: "Days from filing to issue; null when not issued."
       - name: estimated_cost_usd
         description: "Applicant-estimated construction cost in USD."
       - name: effective_cost_usd

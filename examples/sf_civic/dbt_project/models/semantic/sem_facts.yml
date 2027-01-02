@@ -108,7 +108,7 @@ semantic_models:
         expr: incident_id
 
   - name: cases_311
-    description: "SF 311 service requests with opened/closed/updated lifecycle timestamps."
+    description: "SF 311 service requests, one row per case, with when it was opened, closed and last updated. Sample: the usual build loads only cases opened in the first 8 minutes of each hour, so counts aren't the city's totals. Shares and averages are fine."
     model: ref('fct_311_cases')
     defaults:
       agg_time_dimension: opened_date
@@ -168,7 +168,7 @@ semantic_models:
         expr: resolution_hours
 
   - name: open_311_backlog
-    description: "Semi-additive daily snapshot of currently open 311 cases at (snapshot_date, geo_id, tenant_id) grain normalized via dim_geo_hierarchy (preset minute-subsampled cohort + 365-day pre-window carry-in)."
+    description: "The number of 311 cases open at the end of each day, by place, for all agencies and divisions of the city. Includes cases opened up to 365 days before the loaded data starts. Never add it up over days. Sample: the usual build loads only cases opened in the first 8 minutes of each hour, so counts aren't the city's totals. Shares and averages are fine."
     model: ref('fct_311_open_backlog')
     defaults:
       agg_time_dimension: snapshot_date
@@ -211,7 +211,7 @@ semantic_models:
           window_choice: max
 
   - name: fire_ems_calls
-    description: "SF Fire & EMS dispatched calls with response-time SLAs."
+    description: "SF Fire and ambulance units sent to 911 calls, one row for each unit on each call, so a call has several rows. call_number says which call. Sample: the usual build loads only calls received in the first 15 minutes of each hour, so counts aren't the city's totals. Shares and averages are fine."
     model: ref('fct_fire_ems_calls')
     defaults:
       agg_time_dimension: call_date
@@ -243,6 +243,7 @@ semantic_models:
       - name: call_type_group
         type: categorical
       - name: priority
+        description: "The priority the call was given first: 3 is an emergency with lights and sirens, 2 without them. A few units have E or I, and their final priority is 3."
         type: categorical
       - name: unit_type
         type: categorical
@@ -278,9 +279,22 @@ semantic_models:
           percentile: 0.9
           use_discrete_percentile: false
           use_approximate_percentile: false
+      - name: fire_response_seconds_median
+        agg: median
+        expr: response_time_seconds
+      - name: fire_response_seconds_p90_disc
+        agg: percentile
+        expr: response_time_seconds
+        agg_params:
+          percentile: 0.9
+          use_discrete_percentile: true
+          use_approximate_percentile: false
+      - name: fire_911_call_count
+        agg: count_distinct
+        expr: call_number
 
   - name: parking_transactions
-    description: "SFMTA parking meter revenue transactions linked via parking_meter and 2-hop geo_id -> geo_hierarchy."
+    description: "Payment sessions at SFMTA parking meters, one row per session. Sample: the usual build loads only sessions that start in 15 seconds of each hour, so counts and sums aren't the city's totals. Shares and averages are fine."
     model: ref('fct_parking_transactions')
     defaults:
       agg_time_dimension: session_date
@@ -325,7 +339,7 @@ semantic_models:
         expr: gross_paid_usd
 
   - name: building_permits
-    description: "SF building permits with multi-date filed/issued lifecycle and estimated vs revised cost."
+    description: "SF building permits, one row for each permit record of the city's file, not one for each permit: a permit number can have several records, such as one for each address."
     model: ref('fct_building_permits')
     defaults:
       agg_time_dimension: filed_date
@@ -376,6 +390,9 @@ semantic_models:
       - name: permit_effective_cost_sum
         agg: sum
         expr: effective_cost_usd
+      - name: permit_issuance_days_median
+        agg: median
+        expr: days_to_issue
 
   - name: evictions
     description: "SF Rent Board eviction notices by neighborhood, block, and legal ground."
@@ -410,7 +427,7 @@ semantic_models:
         expr: eviction_id
 
   - name: bike_trips
-    description: "Bay Wheels bike share trips snapped to SF start blocks, neighborhoods & daily weather."
+    description: "Bay Wheels bike share trips snapped to SF start blocks, neighborhoods & daily weather. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals and their changes from month to month say nothing about ridership. Shares and averages are fine."
     model: ref('fct_bike_trips')
     defaults:
       agg_time_dimension: trip_date
@@ -460,6 +477,12 @@ semantic_models:
       - name: bike_duration_seconds_max
         agg: max
         expr: duration_seconds
+      - name: bike_ride_minutes_median
+        agg: median
+        expr: duration_seconds / 60.0
+      - name: bike_ride_minutes_avg
+        agg: average
+        expr: duration_seconds / 60.0
 
   - name: permit_issuance_events
     description: "Permit issuance timestamps (`issued_date`) supporting bounded 30-day conversion metrics (`permits_filed -> permits_issued`)."

@@ -2,14 +2,14 @@ metrics:
   # --- Feature #1: agg: median ---
   - name: median_fire_response_seconds
     label: "Median Fire/EMS Response Time (Seconds)"
-    description: "Exact continuous median (50th percentile) Fire/EMS response time in seconds via agg: median."
+    description: "The usual answer to how long the Fire Department takes to arrive: the middle number of seconds from the 911 call to a unit on scene. Each unit sent counts, not only the first to arrive, and units without an arrival time are left out. For emergencies, filter fire_dispatch__priority = '3' (lights and sirens by the first priority; the few units coded E also end as 3). See avg_fire_response_seconds and fire_response_seconds_p90. From a sample: the usual build loads only calls received in the first 15 minutes of each hour. A share, average or percentile of it is still fine."
     type: simple
     type_params:
       measure: fire_response_seconds_median
 
   - name: median_311_resolution_hours
     label: "Median 311 Resolution Time (Hours)"
-    description: "Exact continuous median (50th percentile) 311 case resolution time in hours via agg: median."
+    description: "Exact continuous median (50th percentile) 311 case resolution time in hours via agg: median, over cases closed not before they were opened. From a sample: the usual build loads only cases opened in the first 8 minutes of each hour. A share, average or percentile of it is still fine."
     type: simple
     type_params:
       measure: cases_311_resolution_hours_median
@@ -17,7 +17,7 @@ metrics:
   # --- Feature #2: agg: sum of a condition ---
   - name: cases_311_closed_bool
     label: "311 Closed Cases (Sum of a Condition)"
-    description: "Count of closed 311 cases computed via agg: sum of a CASE on a cross-engine boolean predicate (is_closed = 1)."
+    description: "The same count as cases_311_closed, calculated as a sum of a condition. By the day a case was opened. Sample: the usual build loads only cases opened in the first 8 minutes of each hour, so this isn't the city's total. Shares and averages are fine."
     type: simple
     type_params:
       measure: cases_311_closed_bool_sum
@@ -25,7 +25,7 @@ metrics:
   # --- Feature #3: Discrete percentile (use_discrete_percentile: true) ---
   - name: fire_response_seconds_p90_discrete
     label: "P90 Fire/EMS Response Time (Discrete)"
-    description: "Discrete 90th-percentile Fire/EMS response time. Uses native PERCENTILE_DISC on DuckDB and Postgres, and the civic example renderer on ClickHouse."
+    description: "The same 90th percentile as fire_response_seconds_p90, but always one of the measured times. Not available on every warehouse. From a sample: the usual build loads only calls received in the first 15 minutes of each hour. A share, average or percentile of it is still fine."
     type: simple
     type_params:
       measure: fire_response_seconds_p90_disc
@@ -33,7 +33,7 @@ metrics:
   # --- Feature #4: non_additive_dimension with window_choice: min AND window_groupings ---
   - name: opening_open_311_backlog_by_geo
     label: "Opening Open 311 Backlog (Min Snapshot per Geo)"
-    description: "Semi-additive period-start (window_choice: min) open 311 backlog partitioned by window_groupings: [geo] (geo_id grain, including unmapped-neighborhood rows)."
+    description: "311 cases open at the end of the first day of the period for each place, for all agencies and divisions of the city. See ending_open_311_backlog. Sample: the usual build loads only cases opened in the first 8 minutes of each hour, so this isn't the city's total. Shares and averages are fine."
     type: simple
     type_params:
       measure: opening_311_cases_snapshot
@@ -52,7 +52,7 @@ metrics:
 
   - name: parking_revenue_month_start
     label: "Month-Start Parking Revenue ($)"
-    description: "Parking meter revenue anchored at the first day of the current calendar month via offset_to_grain: month."
+    description: "Parking meter dollars of the first day of the same month. Sample: the usual build loads only sessions that start in 15 seconds of each hour, so this isn't the city's total. Shares and averages are fine."
     type: derived
     type_params:
       expr: "month_start_rev"
@@ -63,7 +63,7 @@ metrics:
 
   - name: parking_revenue_vs_month_start
     label: "Parking Revenue Delta vs Month Start ($)"
-    description: "Difference between current-day parking revenue and the first day of its month using offset_to_grain: month."
+    description: "Parking meter dollars of a day minus those of the first day of its month. Sample: the usual build loads only sessions that start in 15 seconds of each hour, so this isn't the city's total. Shares and averages are fine."
     type: derived
     type_params:
       expr: "parking_revenue_usd - month_start_rev"
@@ -126,7 +126,7 @@ metrics:
   # --- Feature #10: Metric exercising type: unique entity join ---
   - name: parking_txns_via_unique_meter
     label: "Parking Transactions (Unique Meter Entity)"
-    description: "Count of SFMTA parking transactions linked to parking_meters_unique_ext through its type: unique entity."
+    description: "The same sessions as parking_transactions, joined to the meters another way. Sample: the usual build loads only sessions that start in 15 seconds of each hour, so this isn't the city's total. Shares and averages are fine."
     type: simple
     type_params:
       measure: parking_txn_unique_join_count
@@ -134,14 +134,14 @@ metrics:
   # --- Feature #12: Non-day native time granularities (hour, week, month) ---
   - name: hourly_bike_rides
     label: "Bay Wheels Rides (Native Hourly)"
-    description: "Bay Wheels ride count at native hour granularity backed by dim_time_spine_hourly."
+    description: "Bay Wheels ride count at native hour granularity backed by dim_time_spine_hourly. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals and their changes from month to month say nothing about ridership. Shares and averages are fine."
     type: simple
     type_params:
       measure: hourly_bike_ride_count
 
   - name: hourly_bike_rides_timespine_filled
     label: "Bay Wheels Rides (Hourly Time-Spine Zero-Filled)"
-    description: "Native hour-granularity Bay Wheels rides outer-joined to dim_time_spine_hourly with fill_nulls_with: 0."
+    description: "Native hour-granularity Bay Wheels rides outer-joined to dim_time_spine_hourly with fill_nulls_with: 0. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals and their changes from month to month say nothing about ridership. Shares and averages are fine."
     type: simple
     type_params:
       measure:
@@ -158,7 +158,7 @@ metrics:
 
   - name: weekly_pulse_bike_rides
     label: "Weekly City Pulse Bike Rides (Native Weekly)"
-    description: "Weekly Bay Wheels ride total at native week granularity over exec_city_pulse_weekly."
+    description: "Weekly Bay Wheels ride total at native week granularity over exec_city_pulse_weekly. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals and their changes from month to month say nothing about ridership. Shares and averages are fine."
     type: simple
     type_params:
       measure: weekly_pulse_bike_rides_sum
@@ -173,7 +173,7 @@ metrics:
   # --- Feature #13: Nested derived-of-derived metrics ---
   - name: net_ebike_minus_classic_rides
     label: "Net E-Bike Minus Classic Rides (Derived of Derived)"
-    description: "Derived metric referencing another derived metric (classic_bike_rides): electric_bike_rides - classic_bike_rides."
+    description: "Derived metric referencing another derived metric (classic_bike_rides): electric_bike_rides - classic_bike_rides. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals and their changes from month to month say nothing about ridership. Shares and averages are fine."
     type: derived
     type_params:
       expr: "electric_bike_rides - classic_bike_rides"
@@ -183,7 +183,7 @@ metrics:
 
   - name: safety_311_pressure_index
     label: "Safety + Unclosed 311 Pressure Index (Derived of Derived)"
-    description: "Cross-domain derived metric referencing derived metric cases_311_unclosed plus traffic_crashes."
+    description: "Injury crashes plus 311 cases opened in the period and not yet closed. The second part is a sample: the usual build loads only cases opened in the first 8 minutes of each hour."
     type: derived
     type_params:
       expr: "cases_311_unclosed + traffic_crashes"
@@ -193,7 +193,7 @@ metrics:
 
   - name: ebike_spread_per_classic_ride
     label: "E-Bike Spread per Classic Ride (2-Level Derived of Derived)"
-    description: "Two-level nested derived metric dividing derived-of-derived net_ebike_minus_classic_rides by derived classic_bike_rides."
+    description: "Two-level nested derived metric dividing derived-of-derived net_ebike_minus_classic_rides by derived classic_bike_rides. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals and their changes from month to month say nothing about ridership. Shares and averages are fine."
     type: derived
     type_params:
       expr: "1.0 * net_ebike_minus_classic_rides / nullif(classic_bike_rides, 0)"
@@ -204,7 +204,7 @@ metrics:
   # --- Feature #14: Filtered ratio numerator and/or denominator ---
   - name: rainy_day_bike_ride_share
     label: "Rainy-Day Share of Bay Wheels Rides (Filtered Ratio Numerator)"
-    description: "Rides on rainy days divided by all rides. A dry period with rides has a zero share."
+    description: "Rides on rainy days divided by all rides. A dry period with rides has a zero share. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals and their changes from month to month say nothing about ridership. Shares and averages are fine."
     type: ratio
     type_params:
       numerator:

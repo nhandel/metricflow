@@ -1,0 +1,1166 @@
+# Questions about the SF Civic data, each with one right answer. `sql` is the key: `answer` is what it returned for the
+# data downloaded on `downloaded` with the default build, and agencies revise their data. `trap` is what a hasty reader
+# gets wrong. `ehat` is the same question as a metric query; a question that metrics can't answer has none.
+# `scripts/check_questions.py` checks both against a built warehouse.
+
+downloaded: '2027-01-01'
+preset: dev
+questions:
+- id: q01
+  kind: filter
+  question: How many different police reports in the category 'Drug Offense' were there for incidents that happened
+    in August 2026?
+  return: one whole number (reports)
+  sql: SELECT COUNT(DISTINCT incident_id) AS reports FROM sf_civic_core.fct_sfpd_incidents WHERE incident_category
+    = 'Drug Offense' AND incident_date BETWEEN DATE '2026-08-01' AND DATE '2026-08-31'
+  answer:
+  - [636]
+  ordered: false
+  trap: 'Counts rows; the table has one row per offense, so a report with several drug offenses is counted several
+    times. Wrong number: 837.'
+  ehat:
+    metrics: [sfpd_incidents]
+    where: ['{{ Dimension(''sfpd_incident__incident_category'') }} = ''Drug Offense''']
+    time_range: ['2026-08-01', '2026-08-31']
+    columns: [sfpd_incidents]
+- id: q02
+  kind: two_tables
+  question: In which supervisor district were the most building complaints filed for every 100 building permits
+    applied for, from July through September 2026? Count all building complaints, and count each permit record.
+    Leave out records without a district.
+  return: the district number and the number of complaints per 100 permits, with one decimal
+  sql: WITH c AS (SELECT g.supervisor_district_num AS d, COUNT(*) AS complaints FROM sf_civic_core.fct_dbi_complaints
+    f JOIN sf_civic_core.dim_geo_hierarchy g USING (geo_id) WHERE f.date_filed BETWEEN DATE '2026-07-01' AND DATE
+    '2026-09-30' GROUP BY 1), p AS (SELECT g.supervisor_district_num AS d, COUNT(*) AS permits FROM sf_civic_core.fct_building_permits
+    f JOIN sf_civic_core.dim_geo_hierarchy g USING (geo_id) WHERE f.filed_date BETWEEN DATE '2026-07-01' AND DATE
+    '2026-09-30' GROUP BY 1) SELECT d, ROUND(100.0 * complaints / permits, 1) AS per_100 FROM c FULL OUTER JOIN
+    p USING (d) WHERE d IS NOT NULL ORDER BY 100.0 * complaints / permits DESC NULLS LAST LIMIT 1
+  answer:
+  - [5, 223.2]
+  ordered: false
+  trap: 'Counts distinct permit numbers instead of permit records (wrong number: 254.0), or joins the two event
+    tables on district before counting, which multiplies both sides and gives 100.0 everywhere.'
+  ehat:
+    metrics: [per_100]
+    group_by: [supervisor_district]
+    where: ['{{ Entity(''supervisor_district'') }} IS NOT NULL']
+    time_range: ['2026-07-01', '2026-09-30']
+    order_by: [-per_100]
+    limit: 1
+    define:
+      per_100:
+        expr: 100.0 * complaints / NULLIF(permits, 0)
+        metrics:
+        - {name: dbi_complaints_filed, alias: complaints}
+        - {name: permits_filed, alias: permits}
+    columns: [supervisor_district, per_100]
+- id: q03
+  kind: rate
+  question: Looking at all trips that ended at each of the eight San Francisco BART stations in September 2026,
+    at which station did the largest share of them end on a weekday (Monday to Friday) morning, in the hours from
+    7:00 to 9:59?
+  return: the station name and the share as a percentage with one decimal
+  sql: SELECT s.station_name, ROUND(100.0 * SUM(CASE WHEN f.time_period = 'am_peak' THEN f.exits ELSE 0 END) / SUM(f.exits),
+    1) AS pct FROM sf_civic_core.fct_bart_station_hourly f JOIN sf_civic_core.dim_bart_stations s USING (station_code)
+    WHERE f.exit_date BETWEEN DATE '2026-09-01' AND DATE '2026-09-30' AND s.is_sf_station = 1 GROUP BY 1 ORDER BY
+    SUM(CASE WHEN f.time_period = 'am_peak' THEN f.exits ELSE 0 END) * 1.0 / SUM(f.exits) DESC LIMIT 1
+  answer:
+  - [Montgomery Street, 49.5]
+  ordered: false
+  trap: 'Filters on the hours 7 to 9 only and so includes weekend mornings. Wrong number: 51.3.'
+  ehat:
+    metrics: [percent]
+    group_by: [bart_station__station_name]
+    where: ['{{ Dimension(''bart_station__is_sf_station'') }} = 1']
+    time_range: ['2026-09-01', '2026-09-30']
+    order_by: [-percent]
+    limit: 1
+    define:
+      percent:
+        expr: 100.0 * share
+        metrics:
+        - {name: bart_am_peak_exit_share, alias: share}
+    columns: [bart_station__station_name, percent]
+- id: q04
+  kind: time
+  question: 'Our file holds a sample of 311 requests: use the ones in it. Which neighborhood had the largest increase
+    in 311 requests still waiting to be closed, comparing the end of the day on July 31, 2026 with the end of the
+    day on September 30, 2026, and how large was the increase? Leave out requests without a neighborhood.'
+  return: the neighborhood name and the increase as a whole number of requests
+  sql: SELECT n.neighborhood_name, SUM(CASE WHEN f.snapshot_date = DATE '2026-09-30' THEN f.open_case_backlog_count
+    ELSE 0 END) - SUM(CASE WHEN f.snapshot_date = DATE '2026-07-31' THEN f.open_case_backlog_count ELSE 0 END) AS
+    increase FROM sf_civic_core.fct_311_open_backlog f JOIN sf_civic_core.dim_geo_hierarchy g USING (geo_id) JOIN
+    sf_civic_core.dim_neighborhoods n USING (neighborhood_id) WHERE f.snapshot_date IN (DATE '2026-07-31', DATE
+    '2026-09-30') GROUP BY 1 ORDER BY increase DESC LIMIT 1
+  answer:
+  - [Mission, 200]
+  ordered: false
+  trap: 'Takes requests opened minus requests closed in August and September from the list of requests, which misses
+    closings of requests opened before July. Wrong number for the Mission: 297.'
+  ehat:
+    metrics: [increase]
+    group_by: [geo__neighborhood__neighborhood_name]
+    where: ['{{ Dimension(''geo__neighborhood__neighborhood_name'') }} IS NOT NULL']
+    order_by: [-increase]
+    limit: 1
+    define:
+      increase:
+        expr: at_end - at_start
+        metrics:
+        - {name: ending_open_311_backlog, filter: '{{ TimeDimension(''metric_time'', ''day'') }} = ''2026-09-30''',
+          alias: at_end}
+        - {name: ending_open_311_backlog, filter: '{{ TimeDimension(''metric_time'', ''day'') }} = ''2026-07-31''',
+          alias: at_start}
+    columns: [geo__neighborhood__neighborhood_name, increase]
+- id: q05
+  kind: similar
+  question: How many people were killed in traffic collisions in San Francisco from July through September 2026?
+  return: one whole number (people)
+  sql: SELECT SUM(number_killed) AS people_killed FROM sf_civic_core.fct_traffic_crashes WHERE collision_date BETWEEN
+    DATE '2026-07-01' AND DATE '2026-09-30'
+  answer:
+  - [7]
+  ordered: false
+  trap: Counts collisions instead of people. Collisions with the severity label Fatal give 4 and collisions with
+    at least one death give 5; one collision with three deaths is labelled as a minor injury.
+  ehat:
+    metrics: [traffic_fatalities]
+    time_range: ['2026-07-01', '2026-09-30']
+    columns: [traffic_fatalities]
+- id: q06
+  kind: filter
+  question: How many site visits by building inspectors in September 2026 ended with a failed result?
+  return: one whole number (visits)
+  sql: SELECT SUM(CASE WHEN is_site_visit = 1 THEN is_failed ELSE 0 END) AS failed_visits FROM sf_civic_core.fct_building_inspections
+    WHERE appointment_date BETWEEN DATE '2026-09-01' AND DATE '2026-09-30'
+  answer:
+  - [365]
+  ordered: false
+  trap: 'Counts every line with a failed result, including administrative lines that are not visits. Wrong number:
+    379.'
+  ehat:
+    metrics: [dbi_inspections_failed]
+    time_range: ['2026-09-01', '2026-09-30']
+    columns: [dbi_inspections_failed]
+- id: q07
+  kind: rate
+  question: In which supervisor district did the Fire Department's medic units take longest on average to reach
+    the scene, measured from the moment the 911 call was received, from July through September 2026? Count only
+    the unit type 'medic' (not engines, private ambulances or basic life support units) and only dispatches with
+    a valid arrival time, and leave out records without a district.
+  return: the district number and the average time in minutes with one decimal
+  sql: SELECT g.supervisor_district_num, ROUND(SUM(f.response_time_seconds) / 60.0 / COUNT(f.response_time_seconds),
+    1) AS avg_minutes FROM sf_civic_core.fct_fire_ems_calls f JOIN sf_civic_core.dim_geo_hierarchy g USING (geo_id)
+    WHERE f.unit_type = 'MEDIC' AND f.call_date BETWEEN DATE '2026-07-01' AND DATE '2026-09-30' AND g.supervisor_district_num
+    IS NOT NULL GROUP BY 1 ORDER BY SUM(f.response_time_seconds) * 1.0 / COUNT(f.response_time_seconds) DESC LIMIT
+    1
+  answer:
+  - [1, 15.6]
+  ordered: false
+  trap: 'Uses all unit types (wrong number for District 1: 14.2), or divides by all dispatches including those without
+    an arrival time (wrong number for District 1: 13.4).'
+  ehat:
+    metrics: [minutes]
+    group_by: [supervisor_district]
+    where: ['{{ Dimension(''fire_dispatch__unit_type'') }} = ''MEDIC''', '{{ Entity(''supervisor_district'') }}
+        IS NOT NULL']
+    time_range: ['2026-07-01', '2026-09-30']
+    order_by: [-minutes]
+    limit: 1
+    define:
+      minutes:
+        expr: seconds / 60.0
+        metrics:
+        - {name: avg_fire_response_seconds, alias: seconds}
+    columns: [supervisor_district, minutes]
+- id: q08
+  kind: new
+  question: On average, how many units did the Fire Department send to each 911 call about a structure fire or smoke
+    in a building, from July through September 2026? Count every unit sent, whether or not it arrived.
+  return: the average number of units per call, with one decimal
+  sql: SELECT ROUND(AVG(units), 1) AS avg_units FROM (SELECT call_number, COUNT(*) AS units FROM sf_civic_core.fct_fire_ems_calls
+    WHERE call_type = 'Structure Fire / Smoke in Building' AND call_date BETWEEN DATE '2026-07-01' AND DATE '2026-09-30'
+    GROUP BY call_number)
+  answer:
+  - [9.6]
+  ordered: false
+  trap: 'Counts only units with an arrival time. Wrong number: 6.1. Another error is to take each row as a call,
+    although a row is one unit.'
+  ehat:
+    metrics: [units_per_call]
+    where: ['{{ Dimension(''fire_dispatch__call_type'') }} = ''Structure Fire / Smoke in Building''']
+    time_range: ['2026-07-01', '2026-09-30']
+    define:
+      units_per_call:
+        expr: 1.0 * units / calls
+        metrics:
+        - {name: fire_ems_dispatches, alias: units}
+        - {name: fire_911_calls, alias: calls}
+    columns: [units_per_call]
+- id: q09
+  kind: time
+  question: 'Our file holds a sample of 311 requests: use the ones in it. Take the average number of 311 requests
+    opened per day over seven days in a row. On which day did the seven-day period with the highest average end,
+    and what was that average? Use only periods that lie fully within July 1 to September 30, 2026; a period can
+    start on any day of the week.'
+  return: the last day of the period as YYYY-MM-DD and the average requests per day with one decimal
+  sql: WITH d AS (SELECT opened_date, COUNT(*) AS c FROM sf_civic_core.fct_311_cases WHERE opened_date BETWEEN DATE
+    '2026-07-01' AND DATE '2026-09-30' GROUP BY 1), r AS (SELECT opened_date, SUM(c) OVER (ORDER BY opened_date
+    RANGE BETWEEN INTERVAL 6 DAYS PRECEDING AND CURRENT ROW) AS s FROM d) SELECT CAST(opened_date AS VARCHAR) AS
+    last_day, ROUND(s / 7.0, 1) AS avg_per_day FROM r WHERE opened_date >= DATE '2026-07-07' ORDER BY s DESC LIMIT
+    1
+  answer:
+  - ['2026-09-17', 371.6]
+  ordered: false
+  trap: 'Groups by calendar week from Monday to Sunday and finds the week that ends on 2026-09-20. Wrong number:
+    360.7.'
+  ehat:
+    metrics: [per_day]
+    group_by: [metric_time__day]
+    time_range: ['2026-07-07', '2026-09-30']
+    order_by: [-per_day]
+    limit: 1
+    define:
+      per_day:
+        expr: seven_days / 7.0
+        metrics:
+        - {name: rolling_7d_cases_311, alias: seven_days}
+    columns: [metric_time__day, per_day]
+- id: q10
+  kind: filter
+  question: How many passengers arrived at or departed from San Francisco International Airport on international
+    flights in August 2026?
+  return: one whole number (passengers; each arrival and each departure counts once)
+  sql: SELECT SUM(passenger_count) AS passengers FROM sf_civic_core.fct_sfo_passengers WHERE geo_summary = 'International'
+    AND activity_type_code <> 'Thru / Transit' AND activity_month = DATE '2026-08-01'
+  answer:
+  - [1396180]
+  ordered: false
+  trap: 'Includes passengers in transit who stayed on board and neither arrived nor departed. Wrong number: 1406457.'
+  ehat:
+    metrics: [sfo_international_passengers]
+    time_range: ['2026-08-01', '2026-08-31']
+    columns: [sfo_international_passengers]
+- id: q11
+  kind: two_tables
+  question: Which airline brought the most arriving passengers per landing of a passenger plane at San Francisco
+    International Airport in July and August 2026 taken together? Go by the airline that sells the flight, and consider
+    only airlines with at least 150 landings of passenger planes in those two months.
+  return: the airline name and the arriving passengers per landing, with one decimal
+  sql: WITH p AS (SELECT airline_name, SUM(CASE WHEN activity_type_code = 'Deplaned' THEN passenger_count ELSE 0
+    END) AS pax FROM sf_civic_core.fct_sfo_passengers WHERE is_matched_month = 1 AND activity_month IN (DATE '2026-07-01',
+    DATE '2026-08-01') GROUP BY 1), l AS (SELECT airline_name, SUM(CASE WHEN landing_aircraft_type = 'Passenger'
+    THEN landing_count ELSE 0 END) AS landings FROM sf_civic_core.fct_sfo_landings WHERE is_matched_month = 1 AND
+    activity_month IN (DATE '2026-07-01', DATE '2026-08-01') GROUP BY 1) SELECT airline_name, ROUND(pax * 1.0 /
+    landings, 1) AS pax_per_landing FROM p FULL OUTER JOIN l USING (airline_name) WHERE landings >= 150 ORDER BY
+    pax * 1.0 / landings DESC NULLS LAST LIMIT 1
+  answer:
+  - [EVA Airways, 291.7]
+  ordered: false
+  trap: 'Divides by all landings, including the airline''s cargo planes (wrong number: 265.3), or counts departing
+    passengers too (wrong number: 475.8).'
+  ehat:
+    metrics: [per_landing]
+    group_by: [sfo_airline__airline_name]
+    time_range: ['2026-07-01', '2026-08-31']
+    order_by: [-per_landing]
+    limit: 1
+    define:
+      per_landing:
+        expr: CASE WHEN landings >= 150 THEN passengers / landings END
+        metrics:
+        - {name: sfo_deplaned_passengers, filter: '{{ Dimension(''sfo_passenger__is_matched_month'') }} = 1', alias: passengers}
+        - {name: sfo_passenger_landings, filter: '{{ Dimension(''sfo_landing__is_matched_month'') }} = 1', alias: landings}
+    columns: [sfo_airline__airline_name, per_landing]
+- id: q12
+  kind: similar
+  question: Of the building permit applications filed for addresses in the Mission neighborhood in July and August
+    2026, what percentage were issued within 30 days of filing, where a permit issued exactly 30 days after filing
+    still counts as in time? Count each permit record.
+  return: a percentage with one decimal
+  sql: SELECT ROUND(100.0 * SUM(f.is_issued_within_30d) / COUNT(f.permit_record_id), 1) AS pct FROM sf_civic_core.fct_building_permits
+    f JOIN sf_civic_core.dim_geo_hierarchy g USING (geo_id) JOIN sf_civic_core.dim_neighborhoods n USING (neighborhood_id)
+    WHERE n.neighborhood_name = 'Mission' AND f.filed_date BETWEEN DATE '2026-07-01' AND DATE '2026-08-31'
+  answer:
+  - [73.1]
+  ordered: false
+  trap: 'Uses the similar conversion rate, which leaves out permits issued on day 30. Wrong number: 72.5. Dividing
+    by issued permits only gives 81.0.'
+  ehat:
+    metrics: [percent]
+    where: ['{{ Dimension(''geo__neighborhood__neighborhood_name'') }} = ''Mission''']
+    time_range: ['2026-07-01', '2026-08-31']
+    define:
+      percent:
+        expr: 100.0 * share
+        metrics:
+        - {name: permit_30d_issuance_rate, alias: share}
+    columns: [percent]
+- id: q13
+  kind: rate
+  question: Which three city departments had the highest overtime pay as a share of their total salary costs in
+    the fiscal year from July 2025 through June 2026? Total salary costs are base salaries, overtime and other salary
+    payments together, without benefits.
+  return: 'three rows from highest to lowest: the department name and the share as a percentage with one decimal'
+  sql: SELECT d.department_name, ROUND(100.0 * SUM(f.overtime) / SUM(f.total_salary), 1) AS pct FROM sf_civic_core.fct_city_employee_compensation
+    f LEFT JOIN sf_civic_core.dim_city_department d USING (department_code) WHERE f.fiscal_year = 2026 GROUP BY
+    1 ORDER BY SUM(f.overtime) / SUM(f.total_salary) DESC LIMIT 3
+  answer:
+  - [SHF Sheriff, 29.2]
+  - [POL Police, 25.3]
+  - [FIR Fire Department, 16.6]
+  ordered: true
+  trap: 'Divides overtime by base salaries only. Wrong numbers: 45.8, 38.9 and 23.3.'
+  ehat:
+    metrics: [percent]
+    group_by: [city_department__department_name]
+    time_range: ['2025-07-01', '2026-06-30']
+    order_by: [-percent]
+    limit: 3
+    define:
+      percent:
+        expr: 100.0 * share
+        metrics:
+        - {name: overtime_share_of_salary, alias: share}
+    columns: [city_department__department_name, percent]
+- id: q14
+  kind: time
+  question: Counting from July 1, 2026, on which date did the running total of earthquakes recorded in the Bay Area
+    (magnitude 1.0 and above) first reach 200?
+  return: one date as YYYY-MM-DD
+  sql: WITH r AS (SELECT date_day, SUM(earthquake_count) OVER (ORDER BY date_day) AS running FROM sf_civic_core.fct_seismic_days
+    WHERE date_day >= DATE '2026-07-01') SELECT CAST(MIN(date_day) AS VARCHAR) AS reached_on FROM r WHERE running
+    >= 200
+  answer:
+  - ['2026-09-15']
+  ordered: false
+  trap: 'Counts every row of the event list, including quarry blasts and explosions. Wrong date: 2026-09-11.'
+  ehat:
+    metrics: [reached]
+    group_by: [metric_time__day]
+    time_range: ['2026-07-01', '2026-09-30']
+    order_by: [-reached, metric_time__day]
+    limit: 1
+    define:
+      from_july: {running: earthquakes, filter: '{{ TimeDimension(''metric_time'', ''day'') }} >= ''2026-07-01'''}
+      reached:
+        expr: CASE WHEN so_far >= 200 THEN 1 ELSE 0 END
+        metrics:
+        - {name: from_july, alias: so_far}
+    columns: [metric_time__day]
+- id: q15
+  kind: filter
+  question: How many speeding tickets did the city's speed cameras issue in September 2026 on streets with a posted
+    limit of 25 miles per hour?
+  return: one whole number (tickets)
+  sql: SELECT SUM(citations_issued) AS tickets FROM sf_civic_core.fct_speed_camera_daily WHERE posted_speed_mph
+    = 25 AND enforcement_date BETWEEN DATE '2026-09-01' AND DATE '2026-09-30'
+  answer:
+  - [41570]
+  ordered: false
+  trap: 'Uses the total of everything issued, which also contains warnings. Wrong number: 71542.'
+  ehat:
+    metrics: [speed_camera_citations]
+    where: ['{{ Dimension(''speed_camera_day__camera_posted_speed'') }} = 25']
+    time_range: ['2026-09-01', '2026-09-30']
+    columns: [speed_camera_citations]
+- id: q16
+  kind: two_tables
+  question: Among city departments whose actual spending was more than 500 million dollars in the fiscal year from
+    July 2025 through June 2026, which one had the largest amount paid to vendors on vouchers compared with its
+    actual spending, and what was the percentage? On both sides leave out money the city holds for others and the
+    funds of legally separate entities, and count only vendor payments booked to spending accounts.
+  return: the department name and the vendor payments as a percentage of actual spending, with one decimal
+  sql: WITH v AS (SELECT department_code, SUM(paid_amount) AS paid FROM sf_civic_core.fct_city_vendor_payments WHERE
+    fiscal_year = 2026 AND account_side = 'Spending' AND related_govt_units = 'NO' GROUP BY 1), s AS (SELECT department_code,
+    SUM(actual_amount) AS spent FROM sf_civic_core.fct_city_budget_vs_actual WHERE fiscal_year = 2026 AND revenue_or_spending
+    = 'Spending' GROUP BY 1) SELECT d.department_name, ROUND(100.0 * v.paid / s.spent, 1) AS pct FROM v FULL OUTER
+    JOIN s USING (department_code) LEFT JOIN sf_civic_core.dim_city_department d USING (department_code) WHERE s.spent
+    > 500000000 ORDER BY v.paid / s.spent DESC NULLS LAST LIMIT 1
+  answer:
+  - [MYR Mayor, 92.7]
+  ordered: false
+  trap: 'Uses all voucher payments, including balance-sheet movements and money held for others. Then the unallocated
+    General City department comes first. Wrong number: 364.8.'
+  ehat:
+    metrics: [percent]
+    group_by: [city_department__department_name]
+    time_range: ['2025-07-01', '2026-06-30']
+    order_by: [-percent]
+    limit: 1
+    define:
+      percent:
+        expr: CASE WHEN spent > 500000000 THEN 100.0 * paid / spent END
+        metrics:
+        - {name: vendor_spending_paid_usd, alias: paid}
+        - {name: compared_spending_actual_usd, alias: spent}
+    columns: [city_department__department_name, percent]
+- id: q17
+  kind: rate
+  question: Our file holds a sample of the city's parking tickets. Among neighborhoods with at least 300 tickets
+    in the sample from July through September 2026, which one had the largest share of tickets for vehicles with
+    plates from outside California? Count foreign plates as outside California and use only tickets with a recorded
+    plate state.
+  return: the neighborhood name and the share as a percentage with one decimal
+  sql: SELECT n.neighborhood_name, ROUND(100.0 * SUM(f.is_out_of_state) / SUM(f.has_plate_state), 1) AS pct FROM
+    sf_civic_core.fct_parking_citations f JOIN sf_civic_core.dim_geo_hierarchy g USING (geo_id) JOIN sf_civic_core.dim_neighborhoods
+    n USING (neighborhood_id) WHERE f.issued_date BETWEEN DATE '2026-07-01' AND DATE '2026-09-30' GROUP BY 1 HAVING
+    COUNT(*) >= 300 ORDER BY SUM(f.is_out_of_state) * 1.0 / SUM(f.has_plate_state) DESC LIMIT 1
+  answer:
+  - [Nob Hill, 8.1]
+  ordered: false
+  trap: 'Ignores the minimum of 300 tickets and returns Lincoln Park, which has only 19 tickets. Wrong number: 26.3.'
+  ehat:
+    metrics: [percent]
+    group_by: [geo__neighborhood__neighborhood_name]
+    where: ['{{ Dimension(''geo__neighborhood__neighborhood_name'') }} IS NOT NULL']
+    time_range: ['2026-07-01', '2026-09-30']
+    order_by: [-percent]
+    limit: 1
+    define:
+      percent:
+        expr: CASE WHEN tickets >= 300 THEN 100.0 * share END
+        metrics:
+        - {name: parking_out_of_state_share, alias: share}
+        - {name: parking_citations_sampled, alias: tickets}
+    columns: [geo__neighborhood__neighborhood_name, percent]
+- id: q18
+  kind: new
+  question: Of the bike-share rides in our file that began from July through September 2026 and have both a start
+    station and an end station recorded, what percentage ended at the same station where they began?
+  return: a percentage with one decimal
+  sql: SELECT ROUND(100.0 * COUNT(*) FILTER (WHERE start_station_id = end_station_id) / COUNT(*), 1) AS pct FROM
+    sf_civic_core.fct_bike_trips WHERE trip_date BETWEEN DATE '2026-07-01' AND DATE '2026-09-30' AND start_station_id
+    IS NOT NULL AND end_station_id IS NOT NULL
+  answer:
+  - [3.2]
+  ordered: false
+  trap: 'Divides by all rides, although many rides have no station at one end or both. Wrong number: 2.3.'
+  ehat:
+    metrics: [percent]
+    time_range: ['2026-07-01', '2026-09-30']
+    define:
+      same_station: {model: bike_trips, agg: sum, expr: CASE WHEN start_station_id = end_station_id THEN 1 ELSE
+          0 END}
+      with_both: {model: bike_trips, agg: sum, expr: CASE WHEN start_station_id IS NOT NULL AND end_station_id IS
+          NOT NULL THEN 1 ELSE 0 END}
+      percent:
+        expr: 100.0 * same / total
+        metrics:
+        - {name: same_station, alias: same}
+        - {name: with_both, alias: total}
+    columns: [percent]
+- id: q19
+  kind: time
+  question: Our file holds a sample of parking meter payments. In which neighborhood did the amount paid at meters
+    fall the most in dollars from August 2026 to September 2026, and by how much? Leave out payments without a neighborhood.
+  return: the neighborhood name and the size of the drop in dollars, as a positive number with two decimals
+  sql: WITH m AS (SELECT n.neighborhood_name, SUM(CASE WHEN f.session_date < DATE '2026-09-01' THEN f.gross_paid_usd
+    ELSE 0 END) AS aug, SUM(CASE WHEN f.session_date >= DATE '2026-09-01' THEN f.gross_paid_usd ELSE 0 END) AS sep
+    FROM sf_civic_core.fct_parking_transactions f JOIN sf_civic_core.dim_geo_hierarchy g USING (geo_id) JOIN sf_civic_core.dim_neighborhoods
+    n USING (neighborhood_id) WHERE f.session_date BETWEEN DATE '2026-08-01' AND DATE '2026-09-30' GROUP BY 1) SELECT
+    neighborhood_name, aug - sep AS drop_usd FROM m ORDER BY drop_usd DESC LIMIT 1
+  answer:
+  - [Financial District, 370.48]
+  ordered: false
+  trap: 'Ranks by percentage change, which puts Golden Gate Park first with only a few dollars of payments. Wrong
+    number: 5.15 dollars (an 88.0 percent drop).'
+  ehat:
+    metrics: [dollars_less]
+    group_by: [geo__neighborhood__neighborhood_name]
+    where: ['{{ Dimension(''geo__neighborhood__neighborhood_name'') }} IS NOT NULL']
+    order_by: [-dollars_less]
+    limit: 1
+    define:
+      dollars_less:
+        expr: COALESCE(august, 0) - COALESCE(september, 0)
+        metrics:
+        - {name: parking_revenue_usd, filter: '{{ TimeDimension(''metric_time'', ''day'') }} BETWEEN ''2026-08-01''
+            AND ''2026-08-31''', alias: august}
+        - {name: parking_revenue_usd, filter: '{{ TimeDimension(''metric_time'', ''day'') }} BETWEEN ''2026-09-01''
+            AND ''2026-09-30''', alias: september}
+    columns: [geo__neighborhood__neighborhood_name, dollars_less]
+- id: q20
+  kind: similar
+  question: Looking only at building complaints filed since July 1, 2026, how many were still open at the end of
+    the day on August 31, 2026?
+  return: one whole number (complaints)
+  sql: SELECT SUM(open_complaint_count) AS open_complaints FROM sf_civic_core.fct_dbi_complaint_backlog_daily WHERE
+    snapshot_date = DATE '2026-08-31'
+  answer:
+  - [1408]
+  ordered: false
+  trap: 'Counts complaints filed in July and August that had no end date when the data was downloaded, months later.
+    Wrong number: 750.'
+  ehat:
+    metrics: [dbi_open_complaint_backlog]
+    time_range: ['2026-08-31', '2026-08-31']
+    columns: [dbi_open_complaint_backlog]
+- id: q21
+  kind: rate
+  question: Which three neighborhoods have the most street trees per square mile of land? Count every record in
+    the city's current street tree inventory as one tree.
+  return: 'three rows from highest to lowest: the neighborhood name and the trees per square mile, rounded to a
+    whole number'
+  sql: WITH t AS (SELECT g.neighborhood_id, COUNT(*) AS trees FROM sf_civic_core.fct_street_trees f JOIN sf_civic_core.dim_geo_hierarchy
+    g USING (geo_id) GROUP BY 1) SELECT n.neighborhood_name, CAST(ROUND(t.trees / n.area_sq_miles) AS INTEGER) AS
+    trees_per_sq_mile FROM sf_civic_core.dim_neighborhoods n JOIN t USING (neighborhood_id) ORDER BY t.trees / n.area_sq_miles
+    DESC LIMIT 3
+  answer:
+  - [Hayes Valley, 7616]
+  - [Western Addition, 6803]
+  - [Japantown, 6513]
+  ordered: true
+  trap: 'Ranks by the number of trees without dividing by area, or leaves out records for stumps and empty sites
+    although the question says to count every record. Wrong number for Hayes Valley in the second case: 7441.'
+  ehat:
+    metrics: [street_trees_per_sq_mile]
+    group_by: [geo__neighborhood__neighborhood_name]
+    order_by: [-street_trees_per_sq_mile]
+    limit: 3
+    columns: [geo__neighborhood__neighborhood_name, street_trees_per_sq_mile]
+- id: q22
+  kind: new
+  question: On an average weekend day (Saturday or Sunday) from July through September 2026, how many injury traffic
+    collisions involved a cyclist? Include weekend days without such a collision in the average.
+  return: the average number of collisions per weekend day, with two decimals
+  sql: WITH d AS (SELECT s.date_day, COUNT(c.crash_id) AS n FROM sf_civic_core.dim_time_spine s LEFT JOIN sf_civic_core.fct_traffic_crashes
+    c ON c.collision_date = s.date_day AND c.involves_cyclist = 1 WHERE s.date_day BETWEEN DATE '2026-07-01' AND
+    DATE '2026-09-30' AND ISODOW(s.date_day) IN (6, 7) GROUP BY 1) SELECT ROUND(AVG(n), 2) AS avg_per_day FROM d
+  answer:
+  - [1.46]
+  ordered: false
+  trap: 'Averages only over the weekend days that have such a collision (20 of 26). Wrong number: 1.90.'
+- id: q23
+  kind: filter
+  question: How many approved street-use permits for excavation work were scheduled to start in August 2026? Count
+    each permit once, even if it covers several street segments.
+  return: one whole number (permits)
+  sql: SELECT COUNT(DISTINCT permit_number) AS permits FROM sf_civic_core.fct_street_use_permits WHERE is_approved
+    = 1 AND permit_category = 'excavation' AND permit_start_date BETWEEN DATE '2026-08-01' AND DATE '2026-08-31'
+  answer:
+  - [541]
+  ordered: false
+  trap: 'Counts rows, which are one per permit and street segment (wrong number: 1276), or includes permits that
+    were dropped or not approved (wrong number: 584).'
+  ehat:
+    metrics: [street_permits_started]
+    where: ['{{ Dimension(''street_permit_block__permit_category'') }} = ''excavation''']
+    time_range: ['2026-08-01', '2026-08-31']
+    columns: [street_permits_started]
+- id: q24
+  kind: two_tables
+  question: Our files hold a sample of parking tickets and a separate sample of parking meter payments. Among neighborhoods
+    with at least 100 meter payments in the sample from July through September 2026, which one had the most sampled
+    tickets for each sampled meter payment in that period?
+  return: the neighborhood name and the number of tickets per meter payment, with two decimals
+  sql: WITH c AS (SELECT g.neighborhood_id, COUNT(*) AS tickets FROM sf_civic_core.fct_parking_citations f JOIN
+    sf_civic_core.dim_geo_hierarchy g USING (geo_id) WHERE f.issued_date BETWEEN DATE '2026-07-01' AND DATE '2026-09-30'
+    GROUP BY 1), t AS (SELECT g.neighborhood_id, COUNT(*) AS payments FROM sf_civic_core.fct_parking_transactions
+    f JOIN sf_civic_core.dim_geo_hierarchy g USING (geo_id) WHERE f.session_date BETWEEN DATE '2026-07-01' AND DATE
+    '2026-09-30' GROUP BY 1) SELECT n.neighborhood_name, ROUND(c.tickets * 1.0 / t.payments, 2) AS tickets_per_payment
+    FROM c FULL OUTER JOIN t USING (neighborhood_id) JOIN sf_civic_core.dim_neighborhoods n USING (neighborhood_id)
+    WHERE t.payments >= 100 ORDER BY c.tickets * 1.0 / t.payments DESC NULLS LAST LIMIT 1
+  answer:
+  - [Castro/Upper Market, 6.39]
+  ordered: false
+  trap: 'Ignores the minimum of 100 payments and returns Golden Gate Park, which has only 3 sampled payments. Wrong
+    number: 74.33. Joining the two lists on neighborhood before counting repeats rows and gives 1.00.'
+  ehat:
+    metrics: [per_payment]
+    group_by: [geo__neighborhood__neighborhood_name]
+    where: ['{{ Dimension(''geo__neighborhood__neighborhood_name'') }} IS NOT NULL']
+    time_range: ['2026-07-01', '2026-09-30']
+    order_by: [-per_payment]
+    limit: 1
+    define:
+      per_payment:
+        expr: CASE WHEN payments >= 100 THEN each_payment END
+        metrics:
+        - {name: parking_citations_per_paid_session_sampled, alias: each_payment}
+        - {name: parking_transactions, alias: payments}
+    columns: [geo__neighborhood__neighborhood_name, per_payment]
+- id: q25
+  kind: filter
+  question: How many eviction notices filed with the Rent Board in August 2026 gave nuisance by the tenant as a
+    reason?
+  return: One whole number (notices).
+  sql: SELECT COUNT(eviction_id) FROM sf_civic_core.fct_evictions WHERE file_date BETWEEN '2026-08-01' AND '2026-08-31'
+    AND is_nuisance = 1
+  answer:
+  - [42]
+  ordered: false
+  trap: Counting every notice filed in August gives 171; mixing up nuisance with breach of the lease gives 60.
+  ehat:
+    metrics: [nuisance]
+    time_range: ['2026-08-01', '2026-08-31']
+    define:
+      nuisance: {model: evictions, agg: sum, expr: is_nuisance}
+    columns: [nuisance]
+- id: q26
+  kind: rate
+  question: Our property file is a sample of the city's parcels. On the assessment roll for July 2025 through June
+    2026, which three neighborhoods had the largest share of parcels where the owner claims the homeowner's tax
+    break? Consider only neighborhoods with at least 100 parcels in the published exemption figures, and leave out
+    parcels that are not listed under a neighborhood there.
+  return: 'Three rows, largest share first: neighborhood name and the share of its parcels as a percentage with
+    one decimal.'
+  sql: SELECT n.neighborhood_name, ROUND(100.0*SUM(f.homeowner_exemption_parcels)/SUM(f.parcel_count),1) AS pct
+    FROM sf_civic_core.fct_property_exemptions f LEFT JOIN sf_civic_core.dim_geo_hierarchy g ON g.geo_id = f.geo_id
+    LEFT JOIN sf_civic_core.dim_neighborhoods n ON n.neighborhood_id = g.neighborhood_id WHERE f.roll_start_date
+    = '2025-07-01' AND n.neighborhood_name IS NOT NULL GROUP BY 1 HAVING SUM(f.parcel_count) >= 100 ORDER BY SUM(f.homeowner_exemption_parcels)/SUM(f.parcel_count)
+    DESC LIMIT 3
+  answer:
+  - [West of Twin Peaks, 57.1]
+  - [Visitacion Valley, 53.8]
+  - [Excelsior, 53.4]
+  ordered: true
+  trap: Some neighborhoods have two rows, one per region. Averaging the shares of the rows gives West of Twin Peaks
+    62.5, Visitacion Valley 53.8 and Sunset/Parkside 51.7 instead of adding up the parcels first.
+  ehat:
+    metrics: [percent]
+    group_by: [geo__neighborhood__neighborhood_name]
+    where: ['{{ Dimension(''geo__neighborhood__neighborhood_name'') }} IS NOT NULL']
+    time_range: ['2025-07-01', '2026-06-30']
+    order_by: [-percent]
+    limit: 3
+    define:
+      percent:
+        expr: CASE WHEN parcels >= 100 THEN 100.0 * share END
+        metrics:
+        - {name: homeowner_exemption_share, alias: share}
+        - {name: exemption_group_parcels, alias: parcels}
+    columns: [geo__neighborhood__neighborhood_name, percent]
+- id: q27
+  kind: similar
+  question: In August 2026, how many of the visits on the calendar of the city's building inspectors can we say
+    actually took place, going by the results recorded for them? Leave out administrative entries that are not visits
+    to a site.
+  return: One whole number (visits).
+  sql: SELECT SUM(is_passed + is_failed) FROM sf_civic_core.fct_building_inspections WHERE is_site_visit = 1 AND
+    appointment_date BETWEEN '2026-08-01' AND '2026-08-31'
+  answer:
+  - [3811]
+  ordered: false
+  trap: Counting all scheduled site visits gives 4395, and counting every calendar line gives 4592. Counting distinct
+    permits visited gives 2880. Only a passed or failed result shows that a visit happened.
+  ehat:
+    metrics: [dbi_inspections_with_result]
+    time_range: ['2026-08-01', '2026-08-31']
+    columns: [dbi_inspections_with_result]
+- id: q28
+  kind: two_tables
+  question: Which supervisor district has the most new homes still planned or under construction, in the city planning
+    department's list of projects as of September 30, 2026, for each home completed there from January 2016 through
+    December 2025? For the planned homes, count all new homes not yet completed, without subtracting homes to be
+    demolished. For completed homes, take the net number, after subtracting homes that were removed. Leave out records
+    without a district.
+  return: 'One row: the district number, and the planned homes for each completed home, with one decimal.'
+  sql: WITH p AS (SELECT g.supervisor_district_num AS d, SUM(f.new_pipeline_units) AS units FROM sf_civic_core.fct_development_pipeline
+    f LEFT JOIN sf_civic_core.dim_geo_hierarchy g ON g.geo_id = f.geo_id GROUP BY 1), h AS (SELECT g.supervisor_district_num
+    AS d, SUM(f.net_units_completed) AS units FROM sf_civic_core.fct_housing_production f LEFT JOIN sf_civic_core.dim_geo_hierarchy
+    g ON g.geo_id = f.geo_id WHERE f.completion_date BETWEEN '2016-01-01' AND '2025-12-31' GROUP BY 1) SELECT d,
+    ROUND(1.0*p.units/h.units,1) AS ratio FROM p FULL OUTER JOIN h USING (d) WHERE d IS NOT NULL AND h.units > 0
+    ORDER BY 1.0*p.units/h.units DESC NULLS LAST LIMIT 1
+  answer:
+  - [7, 20.1]
+  ordered: false
+  trap: Dividing by homes added, without subtracting removed homes, gives 19.6. Picking the district with the most
+    pipeline homes gives District 6, whose ratio is only 1.4. Joining the two tables row by row repeats units.
+  ehat:
+    metrics: [planned_per_built]
+    group_by: [supervisor_district]
+    where: ['{{ Entity(''supervisor_district'') }} IS NOT NULL']
+    order_by: [-planned_per_built]
+    limit: 1
+    define:
+      planned_per_built:
+        expr: CASE WHEN built > 0 THEN 1.0 * planned / built END
+        metrics:
+        - {name: pipeline_new_units, alias: planned}
+        - {name: housing_units_completed, filter: '{{ TimeDimension(''metric_time'', ''day'') }} BETWEEN ''2016-01-01''
+            AND ''2025-12-31''', alias: built}
+    columns: [supervisor_district, planned_per_built]
+- id: q29
+  kind: filter
+  question: How many different building complaints filed from July through September 2026 led to at least one citation
+    under the fire section?
+  return: One whole number (complaints).
+  sql: SELECT COUNT(DISTINCT complaint_number) FROM sf_civic_core.fct_dbi_violations WHERE notice_category = 'fire
+    section' AND complaint_filed_date BETWEEN '2026-07-01' AND '2026-09-30'
+  answer:
+  - [67]
+  ordered: false
+  trap: One complaint can have several cited items. Counting the items gives 129.
+  ehat:
+    metrics: [dbi_cited_complaints]
+    where: ['{{ Dimension(''dbi_violation__notice_category'') }} = ''fire section''']
+    time_range: ['2026-07-01', '2026-09-30']
+    columns: [dbi_cited_complaints]
+- id: q30
+  kind: time
+  question: Go by the start date in the city's business registry. In which neighborhood did the number of business
+    locations that started fall the most from August 2026 to September 2026, in absolute numbers, and by how many?
+    Count every registered location, including ones that have closed since, and leave out locations without a neighborhood.
+  return: 'One row: neighborhood name and the size of the decrease as a positive whole number.'
+  sql: SELECT n.neighborhood_name, COUNT(*) FILTER (WHERE f.source_start_date BETWEEN '2026-08-01' AND '2026-08-31')
+    - COUNT(*) FILTER (WHERE f.source_start_date BETWEEN '2026-09-01' AND '2026-09-30') AS decrease FROM sf_civic_core.dim_businesses_scd2
+    f LEFT JOIN sf_civic_core.dim_geo_hierarchy g ON g.geo_id = f.geo_id LEFT JOIN sf_civic_core.dim_neighborhoods
+    n ON n.neighborhood_id = g.neighborhood_id WHERE n.neighborhood_name IS NOT NULL GROUP BY 1 ORDER BY decrease
+    DESC LIMIT 1
+  answer:
+  - [Financial District, 27]
+  ordered: false
+  trap: Counting only locations that are still active gives a decrease of 18, still in the Financial District. Going
+    by the percentage decrease picks Inner Richmond (20 to 7).
+  ehat:
+    metrics: [fewer]
+    group_by: [geo__neighborhood__neighborhood_name]
+    where: ['{{ Dimension(''geo__neighborhood__neighborhood_name'') }} IS NOT NULL']
+    order_by: [-fewer]
+    limit: 1
+    define:
+      fewer:
+        expr: COALESCE(august, 0) - COALESCE(september, 0)
+        metrics:
+        - {name: registered_businesses, filter: '{{ TimeDimension(''metric_time'', ''day'') }} BETWEEN ''2026-08-01''
+            AND ''2026-08-31''', alias: august}
+        - {name: registered_businesses, filter: '{{ TimeDimension(''metric_time'', ''day'') }} BETWEEN ''2026-09-01''
+            AND ''2026-09-30''', alias: september}
+    columns: [geo__neighborhood__neighborhood_name, fewer]
+- id: q31
+  kind: rate
+  question: Our property file is a sample of the city's parcels. On the assessment roll for July 2025 through June
+    2026, which supervisor district had the highest value of land and buildings, as set by the assessor, per square
+    foot of floor area? Divide the district's total value by its total floor area, and use only parcels with a known
+    floor area and a value above zero. Leave out parcels without a district.
+  return: 'One row: the district number and the value in whole dollars per square foot.'
+  sql: SELECT g.supervisor_district_num, ROUND(SUM(f.area_covered_value_usd)/SUM(CASE WHEN f.area_covered_value_usd
+    IS NOT NULL THEN f.property_area_sqft END)) AS usd_per_sqft FROM sf_civic_core.fct_property_tax_rolls f LEFT
+    JOIN sf_civic_core.dim_geo_hierarchy g ON g.geo_id = f.geo_id WHERE f.roll_start_date = '2025-07-01' AND g.supervisor_district_num
+    IS NOT NULL GROUP BY 1 ORDER BY SUM(f.area_covered_value_usd)/SUM(CASE WHEN f.area_covered_value_usd IS NOT
+    NULL THEN f.property_area_sqft END) DESC LIMIT 1
+  answer:
+  - [2, 682]
+  ordered: false
+  trap: Averaging the value per square foot of the single parcels picks District 8 with 2043 dollars. Keeping parcels
+    without a district picks that small group, at 1653 dollars.
+  ehat:
+    metrics: [per_sqft]
+    group_by: [supervisor_district]
+    where: ['{{ Entity(''supervisor_district'') }} IS NOT NULL']
+    time_range: ['2025-07-01', '2026-06-30']
+    order_by: [-per_sqft]
+    limit: 1
+    define:
+      per_sqft:
+        expr: value
+        metrics:
+        - {name: assessed_value_per_sqft, alias: value}
+    columns: [supervisor_district, per_sqft]
+- id: q32
+  kind: new
+  question: In the city's current list of planned affordable housing projects, how many projects have at least 100
+    homes in total and also set aside at least one home for homeless households?
+  return: One whole number (projects).
+  sql: SELECT COUNT(*) FROM sf_civic_core.fct_affordable_housing_pipeline WHERE total_units >= 100 AND homeless_units
+    >= 1
+  answer:
+  - [17]
+  ordered: false
+  trap: Applying the 100-home limit to the income-restricted homes, or reading it as more than 100, gives 16. Leaving
+    out the homeless condition gives 41.
+  ehat:
+    metrics: [large_with_homeless]
+    define:
+      large_with_homeless: {model: affordable_pipeline, agg: sum, expr: CASE WHEN total_units >= 100 AND homeless_units
+          >= 1 THEN 1 ELSE 0 END}
+    columns: [large_with_homeless]
+- id: q33
+  kind: filter
+  question: How many homes did San Francisco gain from construction completed in calendar year 2024, after subtracting
+    the homes lost through demolitions and mergers?
+  return: One whole number (homes).
+  sql: SELECT SUM(net_units_completed) FROM sf_civic_core.fct_housing_production WHERE completion_date BETWEEN '2024-01-01'
+    AND '2024-12-31'
+  answer:
+  - [1389]
+  ordered: false
+  trap: Adding up only the permits that added homes gives 1527. Counting permits instead of homes gives 266.
+  ehat:
+    metrics: [housing_units_completed]
+    time_range: ['2024-01-01', '2024-12-31']
+    columns: [housing_units_completed]
+- id: q34
+  kind: two_tables
+  question: Among neighborhoods with at least 100 building violations cited on complaints filed from July through
+    September 2026, which one had the most eviction notices for every 100 violations? Count eviction notices filed
+    in the same three months, and count every single violation cited, even if several belong to one complaint.
+  return: 'One row: neighborhood name, and eviction notices per 100 violations with one decimal.'
+  sql: WITH e AS (SELECT n.neighborhood_name AS nb, COUNT(*) AS notices FROM sf_civic_core.fct_evictions f LEFT
+    JOIN sf_civic_core.dim_geo_hierarchy g ON g.geo_id = f.geo_id LEFT JOIN sf_civic_core.dim_neighborhoods n ON
+    n.neighborhood_id = g.neighborhood_id WHERE f.file_date BETWEEN '2026-07-01' AND '2026-09-30' GROUP BY 1), v
+    AS (SELECT n.neighborhood_name AS nb, COUNT(*) AS items FROM sf_civic_core.fct_dbi_violations f LEFT JOIN sf_civic_core.dim_geo_hierarchy
+    g ON g.geo_id = f.geo_id LEFT JOIN sf_civic_core.dim_neighborhoods n ON n.neighborhood_id = g.neighborhood_id
+    WHERE f.complaint_filed_date BETWEEN '2026-07-01' AND '2026-09-30' GROUP BY 1) SELECT nb, ROUND(100.0*COALESCE(e.notices,0)/v.items,1)
+    AS per_100 FROM v FULL OUTER JOIN e USING (nb) WHERE nb IS NOT NULL AND v.items >= 100 ORDER BY 100.0*COALESCE(e.notices,0)/v.items
+    DESC LIMIT 1
+  answer:
+  - [Financial District, 38.3]
+  ordered: false
+  trap: Dividing by the number of cited complaints instead of items gives 69.7. Ignoring the minimum of 100 items
+    picks Mission Bay with 54.5.
+  ehat:
+    metrics: [per_100]
+    group_by: [geo__neighborhood__neighborhood_name]
+    where: ['{{ Dimension(''geo__neighborhood__neighborhood_name'') }} IS NOT NULL']
+    time_range: ['2026-07-01', '2026-09-30']
+    order_by: [-per_100]
+    limit: 1
+    define:
+      per_100:
+        expr: CASE WHEN violations >= 100 THEN 100.0 * coalesce(notices, 0) / violations END
+        metrics:
+        - {name: eviction_notices, alias: notices}
+        - {name: dbi_violation_items, alias: violations}
+    columns: [geo__neighborhood__neighborhood_name, per_100]
+- id: q35
+  kind: time
+  question: Looking only at street excavation permits that started on or after July 1, 2026, which neighborhood
+    had the most permitted locations still running on August 31, 2026, and how many? A location is one street segment
+    or intersection on one approved permit, and it runs from its scheduled start date through its scheduled end
+    date. Leave out locations without a neighborhood.
+  return: 'One row: neighborhood name and a whole number of permitted locations.'
+  sql: SELECT n.neighborhood_name, SUM(f.active_permit_block_count) AS in_force FROM sf_civic_core.fct_street_use_permit_active_daily
+    f LEFT JOIN sf_civic_core.dim_geo_hierarchy g ON g.geo_id = f.geo_id LEFT JOIN sf_civic_core.dim_neighborhoods
+    n ON n.neighborhood_id = g.neighborhood_id WHERE f.date_day = '2026-08-31' AND f.permit_category = 'excavation'
+    AND n.neighborhood_name IS NOT NULL GROUP BY 1 ORDER BY in_force DESC LIMIT 1
+  answer:
+  - [West of Twin Peaks, 151]
+  ordered: false
+  trap: This is a level on one day. Adding up the daily numbers for August gives 2712 and picks Marina. Counting
+    all permit categories gives 277 for West of Twin Peaks.
+  ehat:
+    metrics: [running_locations]
+    group_by: [geo__neighborhood__neighborhood_name]
+    where: ['{{ Dimension(''geo__neighborhood__neighborhood_name'') }} IS NOT NULL', '{{ Dimension(''street_permit_active_day__active_permit_category'')
+        }} = ''excavation''']
+    time_range: ['2026-08-31', '2026-08-31']
+    order_by: [-running_locations]
+    limit: 1
+    define:
+      running_locations:
+        expr: blocks
+        metrics:
+        - {name: active_street_permit_blocks, alias: blocks}
+    columns: [geo__neighborhood__neighborhood_name, running_locations]
+- id: q36
+  kind: rate
+  question: In which supervisor district is the smallest share of street trees looked after by Public Works, and
+    what is that share? Use the city's current list of street trees, count every record as one tree, and leave out
+    trees without a district.
+  return: 'One row: the district number and the share as a percentage with one decimal.'
+  sql: SELECT g.supervisor_district_num, ROUND(100.0*SUM(CASE WHEN f.legal_status = 'DPW Maintained' THEN 1 ELSE
+    0 END)/COUNT(*),1) AS pct FROM sf_civic_core.fct_street_trees f LEFT JOIN sf_civic_core.dim_geo_hierarchy g
+    ON g.geo_id = f.geo_id WHERE g.supervisor_district_num IS NOT NULL GROUP BY 1 ORDER BY SUM(CASE WHEN f.legal_status
+    = 'DPW Maintained' THEN 1 ELSE 0 END)*1.0/COUNT(*) LIMIT 1
+  answer:
+  - [7, 85.5]
+  ordered: false
+  trap: The responsible department is Public Works on every record, so using that column gives 100.0 everywhere.
+    Keeping the trees without a district picks that group, at 63.8.
+  ehat:
+    metrics: [percent]
+    group_by: [supervisor_district]
+    where: ['{{ Entity(''supervisor_district'') }} IS NOT NULL']
+    order_by: [percent]
+    limit: 1
+    define:
+      percent:
+        expr: 100.0 * share
+        metrics:
+        - {name: street_tree_public_works_share, alias: share}
+    columns: [supervisor_district, percent]
+- id: q37
+  kind: filter
+  question: How many eviction notices filed with the Rent Board in September 2026 gave unpaid rent as a reason?
+  return: 'One whole number: the count of notices.'
+  sql: SELECT SUM(is_non_payment) AS notices FROM sf_civic_core.fct_evictions WHERE file_date BETWEEN DATE '2026-09-01'
+    AND DATE '2026-09-30'
+  answer:
+  - [49]
+  ordered: false
+  trap: Counting every eviction notice filed in September, whatever the reason, gives 137.
+  ehat:
+    metrics: [evictions_non_payment_auto]
+    time_range: ['2026-09-01', '2026-09-30']
+    columns: [evictions_non_payment_auto]
+- id: q38
+  kind: filter
+  question: What did benefits (retirement, health and dental, and other benefits, but not pay) cost the city for
+    Fire Department staff in the fiscal year from July 2025 through June 2026? Use only the pay records that are
+    listed under the Fire Department.
+  return: One amount in millions of dollars, rounded to one decimal.
+  sql: SELECT ROUND(SUM(total_benefits) / 1e6, 1) AS benefits_musd FROM sf_civic_core.fct_city_employee_compensation
+    WHERE department_code = 'FIR' AND fiscal_year = 2026
+  answer:
+  - [98.0]
+  ordered: false
+  trap: Using total compensation, which also contains pay, gives 512.7 million; taking only the column other_benefits
+    gives 6.6 million.
+  ehat:
+    metrics: [millions]
+    where: ['{{ Dimension(''city_department__department_name'') }} = ''FIR Fire Department''']
+    time_range: ['2025-07-01', '2026-06-30']
+    define:
+      millions:
+        expr: benefits / 1000000.0
+        metrics:
+        - {name: total_benefits_usd, alias: benefits}
+    columns: [millions]
+- id: q39
+  kind: rate
+  question: When health inspectors do write up violations, how many do they find on average? Consider only health
+    inspections from July through September 2026 that recorded at least one violation, and name the three supervisor
+    districts with the highest average number of violations per inspection. Leave out inspections without a supervisor
+    district.
+  return: 'Three rows, highest average first: supervisor district number, and average violations per inspection
+    rounded to two decimals.'
+  sql: SELECT g.supervisor_district_num, ROUND(SUM(COALESCE(h.violation_count, 0)) * 1.0 / SUM(h.has_violations),
+    2) AS avg_violations FROM sf_civic_core.fct_health_inspections h LEFT JOIN sf_civic_core.dim_geo_hierarchy g
+    ON h.geo_id = g.geo_id WHERE h.inspection_date BETWEEN DATE '2026-07-01' AND DATE '2026-09-30' AND g.supervisor_district_num
+    IS NOT NULL GROUP BY 1 ORDER BY SUM(COALESCE(h.violation_count, 0)) * 1.0 / SUM(h.has_violations) DESC LIMIT
+    3
+  answer:
+  - [9, 4.52]
+  - [8, 3.89]
+  - [3, 3.88]
+  ordered: true
+  trap: Dividing by all inspections, also those without violations, gives district 9 with 3.12, district 3 with
+    2.63 and district 8 with 2.50. Using the health department's own zones instead of supervisor districts is also
+    wrong.
+  ehat:
+    metrics: [violations]
+    group_by: [supervisor_district]
+    where: ['{{ Entity(''supervisor_district'') }} IS NOT NULL']
+    time_range: ['2026-07-01', '2026-09-30']
+    order_by: [-violations]
+    limit: 3
+    define:
+      violations:
+        expr: each_inspection
+        metrics:
+        - {name: health_violations_per_inspection_with_violations, alias: each_inspection}
+    columns: [supervisor_district, violations]
+- id: q40
+  kind: rate
+  question: In which supervisor district did state Proposition 36 get the highest percentage of yes votes in the
+    November 5, 2024 election, out of all yes and no votes on it there, and what was that percentage?
+  return: 'One row: supervisor district number, and the yes percentage with one decimal.'
+  sql: SELECT d.supervisor_district_num, ROUND(100.0 * SUM(r.yes_votes) / SUM(r.votes), 1) AS yes_pct FROM sf_civic_core.fct_sov_district_results
+    r JOIN sf_civic_core.dim_supervisor_districts d ON r.supervisor_district_num = d.supervisor_district_num WHERE
+    r.election_date = DATE '2024-11-05' AND r.district_type = 'supervisorial' AND r.contest_type = 'ballot_measure'
+    AND r.contest_code = 'PROP_36' GROUP BY 1 ORDER BY SUM(r.yes_votes) * 1.0 / SUM(r.votes) DESC LIMIT 1
+  answer:
+  - [4, 71.8]
+  ordered: false
+  trap: Ranking by the number of yes votes instead of their share gives district 2 (71.0 percent).
+  ehat:
+    metrics: [percent]
+    group_by: [sov_district__district_num]
+    where: ['{{ Dimension(''sov_district_result__contest_code'') }} = ''PROP_36''']
+    time_range: ['2024-11-05', '2024-11-05']
+    order_by: [-percent]
+    limit: 1
+    define:
+      percent:
+        expr: 100.0 * share
+        metrics:
+        - {name: sov_supervisorial_yes_share, alias: share}
+    columns: [sov_district__district_num, percent]
+- id: q41
+  kind: two_tables
+  question: Among neighborhoods where at least 10 eviction notices were filed from July through September 2026,
+    which one had the most building violations for each eviction notice? For the violations, count every single
+    item that building inspection cited, for complaints filed in the same three months.
+  return: 'One row: neighborhood name, and cited violation items per eviction notice with two decimals.'
+  sql: WITH v AS (SELECT g.neighborhood_id, COUNT(x.violation_id) AS items FROM sf_civic_core.fct_dbi_violations
+    x LEFT JOIN sf_civic_core.dim_geo_hierarchy g ON x.geo_id = g.geo_id WHERE x.complaint_filed_date BETWEEN DATE
+    '2026-07-01' AND DATE '2026-09-30' GROUP BY 1), e AS (SELECT g.neighborhood_id, COUNT(x.eviction_id) AS notices
+    FROM sf_civic_core.fct_evictions x LEFT JOIN sf_civic_core.dim_geo_hierarchy g ON x.geo_id = g.geo_id WHERE
+    x.file_date BETWEEN DATE '2026-07-01' AND DATE '2026-09-30' GROUP BY 1) SELECT n.neighborhood_name, ROUND(v.items
+    * 1.0 / e.notices, 2) AS items_per_notice FROM v FULL OUTER JOIN e ON v.neighborhood_id = e.neighborhood_id
+    JOIN sf_civic_core.dim_neighborhoods n ON n.neighborhood_id = COALESCE(v.neighborhood_id, e.neighborhood_id)
+    WHERE e.notices >= 10 ORDER BY v.items * 1.0 / e.notices DESC NULLS LAST LIMIT 1
+  answer:
+  - [Bayview Hunters Point, 13.75]
+  ordered: false
+  trap: Counting complaints with violations instead of cited items gives 5.25 for Bayview Hunters Point. Joining
+    the two event tables row by row before counting repeats rows, so every neighborhood gets a ratio of 1.
+  ehat:
+    metrics: [items_per_notice]
+    group_by: [geo__neighborhood__neighborhood_name]
+    where: ['{{ Dimension(''geo__neighborhood__neighborhood_name'') }} IS NOT NULL']
+    time_range: ['2026-07-01', '2026-09-30']
+    order_by: [-items_per_notice]
+    limit: 1
+    define:
+      items_per_notice:
+        expr: CASE WHEN notices >= 10 THEN 1.0 * items / notices END
+        metrics:
+        - {name: dbi_violation_items, alias: items}
+        - {name: eviction_notices, alias: notices}
+    columns: [geo__neighborhood__neighborhood_name, items_per_notice]
+- id: q42
+  kind: two_tables
+  question: 'Our file holds a sample of the Fire Department''s 911 calls: use the ones in it. In which supervisor
+    district were there the most police reports for each 911 call handled by the Fire Department, from July through
+    September 2026? Go by the date of the incident for police reports and the date the call came in for 911 calls.
+    Count each police report once, even if it lists several offenses, and each call once, even if several units
+    were sent. Leave out records without a district.'
+  return: 'One row: supervisor district number, and police reports per 911 call with two decimals.'
+  sql: WITH p AS (SELECT g.supervisor_district_num AS d, COUNT(DISTINCT x.incident_id) AS reports FROM sf_civic_core.fct_sfpd_incidents
+    x LEFT JOIN sf_civic_core.dim_geo_hierarchy g ON x.geo_id = g.geo_id WHERE x.incident_date BETWEEN DATE '2026-07-01'
+    AND DATE '2026-09-30' GROUP BY 1), f AS (SELECT g.supervisor_district_num AS d, COUNT(DISTINCT x.call_number)
+    AS calls FROM sf_civic_core.fct_fire_ems_calls x LEFT JOIN sf_civic_core.dim_geo_hierarchy g ON x.geo_id = g.geo_id
+    WHERE x.call_date BETWEEN DATE '2026-07-01' AND DATE '2026-09-30' GROUP BY 1) SELECT COALESCE(p.d, f.d) AS supervisor_district,
+    ROUND(p.reports * 1.0 / f.calls, 2) AS reports_per_call FROM p FULL OUTER JOIN f ON p.d = f.d WHERE COALESCE(p.d,
+    f.d) IS NOT NULL ORDER BY p.reports * 1.0 / f.calls DESC NULLS LAST LIMIT 1
+  answer:
+  - [9, 2.28]
+  ordered: false
+  trap: Counting rows (one per offense and one per unit sent) gives 1.65 for district 9.
+  ehat:
+    metrics: [reports_per_call]
+    group_by: [supervisor_district]
+    where: ['{{ Entity(''supervisor_district'') }} IS NOT NULL']
+    time_range: ['2026-07-01', '2026-09-30']
+    order_by: [-reports_per_call]
+    limit: 1
+    define:
+      reports_per_call:
+        expr: 1.0 * reports / calls
+        metrics:
+        - {name: sfpd_incidents, alias: reports}
+        - {name: fire_911_calls, alias: calls}
+    columns: [supervisor_district, reports_per_call]
+- id: q43
+  kind: time
+  question: Count the BART trips from the four San Francisco stations outside downtown (16th Street, 24th Street,
+    Glen Park and Balboa Park) to the four downtown stations (Embarcadero, Montgomery, Powell and Civic Center),
+    starting on July 1, 2026 and adding up day by day. On which date did the running total first reach 500,000?
+    A trip belongs to the calendar day on which it ended.
+  return: One date (YYYY-MM-DD).
+  sql: WITH d AS (SELECT exit_date, SUM(CASE WHEN downtown_direction = 'downtown_inbound' THEN trip_count ELSE 0
+    END) AS trips FROM sf_civic_core.fct_bart_od_hourly WHERE exit_date >= DATE '2026-07-01' GROUP BY 1), r AS (SELECT
+    exit_date, SUM(trips) OVER (ORDER BY exit_date) AS running FROM d) SELECT CAST(MIN(exit_date) AS VARCHAR) AS
+    first_date FROM r WHERE running >= 500000
+  answer:
+  - ['2026-09-01']
+  ordered: false
+  trap: Adding up all trips in the table, both into and out of downtown, gives 2026-08-02.
+  ehat:
+    metrics: [reached]
+    group_by: [metric_time__day]
+    time_range: ['2026-07-01', '2026-09-30']
+    order_by: [-reached, metric_time__day]
+    limit: 1
+    define:
+      so_far: {running: bart_selected_pair_downtown_inbound_trips, filter: '{{ TimeDimension(''metric_time'', ''day'')
+          }} >= ''2026-07-01'''}
+      reached:
+        expr: CASE WHEN total >= 500000 THEN 1 ELSE 0 END
+        metrics:
+        - {name: so_far, alias: total}
+    columns: [metric_time__day]
+- id: q44
+  kind: time
+  question: At the end of each month from December 2010 through December 2025, look back over the 12 months ending
+    that day and add up the homes completed in the city, minus the homes lost through demolitions and mergers. At
+    the end of which month was this 12-month total the highest, and how many homes was it? Count all homes of a
+    permit on the date of its latest completion.
+  return: 'One row: the last day of that month (YYYY-MM-DD), and the net number of homes as a whole number.'
+  sql: WITH m AS (SELECT CAST(ms AS DATE) AS month_start, LAST_DAY(CAST(ms AS DATE)) AS month_end FROM (SELECT UNNEST(GENERATE_SERIES(DATE
+    '2010-12-01', DATE '2025-12-01', INTERVAL 1 MONTH)) AS ms)) SELECT CAST(m.month_end AS VARCHAR) AS month_end,
+    SUM(h.net_units_completed) AS net_homes FROM m JOIN sf_civic_core.fct_housing_production h ON h.completion_date
+    >= m.month_start - INTERVAL 11 MONTH AND h.completion_date <= m.month_end GROUP BY 1 ORDER BY 2 DESC LIMIT 1
+  answer:
+  - ['2021-06-30', 6895]
+  ordered: false
+  trap: Counting only homes added and ignoring the homes lost gives 7,008 for the same month.
+- id: q45
+  kind: similar
+  question: From January 1990 through March 2024, how many local San Francisco ballot measures got more yes votes
+    than no votes but still failed because they needed more than a simple majority to pass?
+  return: 'One whole number: the count of measures.'
+  sql: SELECT SUM(is_majority_but_failed) AS measures FROM sf_civic_core.dim_ballot_propositions WHERE election_date
+    BETWEEN DATE '1990-01-01' AND DATE '2024-03-31'
+  answer:
+  - [16]
+  ordered: false
+  trap: Counting every failed measure whose published yes votes exceed its no votes gives 20. Four of these needed
+    only a simple majority, and their published votes and outcome contradict each other.
+  ehat:
+    metrics: [majority_but_failed_measures]
+    time_range: ['1990-01-01', '2024-03-31']
+    columns: [majority_but_failed_measures]
+- id: q46
+  kind: similar
+  question: How much money was actually spent under the Superior Court's name in the city's books in the fiscal
+    year from July 2025 through June 2026? We want the whole amount, including money the city holds for others and
+    the funds of legally separate entities.
+  return: One amount in millions of dollars, rounded to one decimal.
+  sql: SELECT ROUND(SUM(s.amount) / 1e6, 1) AS spending_musd FROM sf_civic_core.fct_city_spending_revenue s JOIN
+    sf_civic_core.dim_city_department d ON s.department_code = d.department_code WHERE d.department_code = 'CRT'
+    AND s.fiscal_year = 2026 AND s.revenue_or_spending = 'Spending'
+  answer:
+  - [118.4]
+  ordered: false
+  trap: Using the spending figure made for comparison with the budget, which leaves out money held for others and
+    separate entities, gives 50.0 million.
+  ehat:
+    metrics: [millions]
+    where: ['{{ Dimension(''city_department__department_name'') }} = ''CRT Superior Court''']
+    time_range: ['2025-07-01', '2026-06-30']
+    define:
+      millions:
+        expr: spent / 1000000.0
+        metrics:
+        - {name: actual_spending_usd, alias: spent}
+    columns: [millions]
+- id: q47
+  kind: new
+  question: How many airlines each brought at least 20,000 arriving passengers to San Francisco International Airport
+    in August 2026? Go by the airline that sells the flight, not the one that flies the plane.
+  return: 'One whole number: the count of airlines.'
+  sql: SELECT COUNT(*) AS airlines FROM (SELECT airline_name FROM sf_civic_core.fct_sfo_passengers WHERE activity_month
+    = DATE '2026-08-01' AND activity_type_code = 'Deplaned' GROUP BY 1 HAVING SUM(passenger_count) >= 20000)
+  answer:
+  - [12]
+  ordered: false
+  trap: Grouping by the airline that flies the plane gives 13, because SkyWest is then counted as an airline of
+    its own.
+- id: q48
+  kind: new
+  question: Take the building complaints filed in July 2026 for which inspectors cited at least one violation. What
+    percentage of these complaints had five or more cited violation items?
+  return: One percentage with one decimal.
+  sql: WITH c AS (SELECT complaint_number, COUNT(violation_id) AS items FROM sf_civic_core.fct_dbi_violations WHERE
+    complaint_filed_date BETWEEN DATE '2026-07-01' AND DATE '2026-07-31' GROUP BY 1) SELECT ROUND(100.0 * COUNT(*)
+    FILTER (WHERE items >= 5) / COUNT(*), 1) AS pct FROM c
+  answer:
+  - [18.3]
+  ordered: false
+  trap: Dividing violation items instead of complaints (items on complaints with five or more, out of all items)
+    gives 50.6.
+  ehat:
+    metrics: [percent]
+    time_range: ['2026-07-01', '2026-07-31']
+    define:
+      percent:
+        expr: 100.0 * five_or_more / cited
+        metrics:
+        - {name: dbi_cited_complaints, filter: '{{ Metric(''dbi_violation_items'', [''dbi_complaint'']) }} >= 5',
+          alias: five_or_more}
+        - {name: dbi_cited_complaints, alias: cited}
+    columns: [percent]

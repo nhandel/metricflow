@@ -1,7 +1,7 @@
 version: 2
 models:
 - name: dim_speed_camera_sites
-  description: Camera directions seen in the loaded window. Empty in dev and medium.
+  description: Camera directions seen in the loaded window. Empty in medium.
   columns:
   - name: site_id
     description: Camera direction id.
@@ -606,7 +606,7 @@ models:
             to: ref('dim_city_department')
             field: department_code
 - name: fct_speed_camera_daily
-  description: 'Speed camera activity, one row per camera direction and day. Data starts 2025-04-01, not all cameras were live until June 2025, and only warnings were issued before 2025-08-05. Published quarterly, so the last weeks of a window can be missing: a day without rows is unknown, not zero. It counts vehicles warned or cited, not all speeding. Empty in dev and medium.'
+  description: 'Speed camera activity, one row per camera direction and day. Data starts 2025-04-01, not all cameras were live until June 2025, and only warnings were issued before 2025-08-05. Published quarterly, so the last weeks of a window can be missing: a day without rows is unknown, not zero. It counts vehicles warned or cited, not all speeding. Empty in medium.'
   columns:
   - name: camera_day_id
     description: enforcement_date and site_id.

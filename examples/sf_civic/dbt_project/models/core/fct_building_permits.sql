@@ -17,6 +17,7 @@ select
     last_activity_date,
     is_issued,
     is_issued_within_30d,
+    days_to_issue,
     estimated_cost_usd,
     effective_cost_usd,
     existing_use,

@@ -1,48 +1,4 @@
 semantic_models:
-  # 1. Fire & EMS extension: agg: median (#1), discrete percentile (#3), is_partition: true (#8)
-  - name: fire_ems_calls_mf_ext
-    description: "Additive Fire & EMS semantic model covering MetricFlow median, discrete percentile, and partitioned time dimension features."
-    model: ref('fct_fire_ems_calls')
-    defaults:
-      agg_time_dimension: dispatch_call_date
-    entities:
-      - name: fiscal_day
-        type: foreign
-        expr: call_date
-      - name: fire_dispatch_ext
-        type: primary
-        expr: dispatch_row_id
-      - name: geo
-        type: foreign
-        expr: geo_id
-      - name: tenant
-        type: foreign
-        expr: tenant_id
-      - name: city_department
-        type: foreign
-        expr: department_code
-    dimensions:
-      - name: dispatch_call_date
-        type: time
-        expr: call_date
-        is_partition: true
-        type_params:
-          time_granularity: day
-      - name: fire_unit_type
-        type: categorical
-        expr: unit_type
-    measures:
-      - name: fire_response_seconds_median
-        agg: median
-        expr: response_time_seconds
-      - name: fire_response_seconds_p90_disc
-        agg: percentile
-        expr: response_time_seconds
-        agg_params:
-          percentile: 0.9
-          use_discrete_percentile: true
-          use_approximate_percentile: false
-
   # 2. 311 Cases extension: agg: sum of a condition (#2) + agg: median (#1)
   - name: cases_311_mf_ext
     description: "Additive 311 cases semantic model covering a sum of a condition (cross-engine boolean predicate) and median resolution hours."
@@ -285,7 +241,7 @@ semantic_models:
 
   # 7. Non-day native time granularities (#12): hour, week, month
   - name: bike_trips_hourly
-    description: "Native hour-granularity Bay Wheels bike trips backed by dim_time_spine_hourly."
+    description: "Native hour-granularity Bay Wheels bike trips backed by dim_time_spine_hourly. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals and their changes from month to month say nothing about ridership. Shares and averages are fine."
     model: ref('fct_bike_trips')
     defaults:
       agg_time_dimension: trip_started_hour

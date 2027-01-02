@@ -1,0 +1,53 @@
+# Questions as people ask them, with no single right answer, so there is no key. `scripts/ask_agent.py` asks them to
+# show how much the answers of repeated runs differ.
+
+questions:
+- id: s01
+  question: how many 311 complaints were still open at the end of September? (Today is October 1, 2026.)
+  return: one number (cases)
+- id: s02
+  question: how long did fire crews take to reach emergencies in August? (Today is October 1, 2026.)
+  return: one number (minutes)
+- id: s03
+  question: which airline was busiest at SFO in July? (Today is October 1, 2026.)
+  return: name and number (passengers)
+- id: s04
+  question: how much did we go over on overtime last fiscal year? (Today is October 1, 2026.)
+  return: one number (dollars)
+- id: s05
+  question: what neighborhood had the most evictions last quarter? (Today is October 1, 2026.)
+  return: name and number (eviction notices)
+- id: s06
+  question: how much did parking meters bring in during September? (Today is October 1, 2026.)
+  return: one number (dollars)
+- id: s07
+  question: how many people got hurt in traffic crashes this summer, July through September? (Today is October 1,
+    2026.)
+  return: one number (people injured)
+- id: s08
+  question: what's the busiest BART station in the city, looking at August? (Today is October 1, 2026.)
+  return: name and number (riders)
+- id: s09
+  question: how bad were car break-ins in the Mission in July? (Today is October 1, 2026.)
+  return: one number (incidents)
+- id: s10
+  question: how long is it taking to get a building permit, say last quarter? (Today is October 1, 2026.)
+  return: one number (days)
+- id: s11
+  question: which speed camera caught the most people in September? (Today is October 1, 2026.)
+  return: name and number (citations)
+- id: s12
+  question: what share of restaurants failed their health inspection last quarter? (Today is October 1, 2026.)
+  return: one number (percent)
+- id: s13
+  question: how long was the typical bike share ride in August? (Today is October 1, 2026.)
+  return: one number (minutes)
+- id: s14
+  question: who did we pay the most last fiscal year, which department's vendors? (Today is October 1, 2026.)
+  return: name and number (dollars)
+- id: s15
+  question: how many new homes got finished in the city in fiscal 2026? (Today is October 1, 2026.)
+  return: one number (homes)
+- id: s16
+  question: how many streets were torn up on an average day in September? (Today is October 1, 2026.)
+  return: one number (blocks)
