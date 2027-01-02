@@ -5,6 +5,7 @@ from functools import cached_property
 from typing import Optional
 
 from ehat_semantics.semantic_graph.model_id import SemanticModelId
+from ehat_semantics.specs.metadata_spec import MetadataSpec
 from ehat_semantics.toolkit.dataclass_helpers import fast_frozen_dataclass
 from ehat_semantics.toolkit.ehat_type_aliases import AnyLengthTuple
 
@@ -63,6 +64,17 @@ class SimpleMetricInputNonAdditiveDimension:
 
 
 @fast_frozen_dataclass()
+class RowColumn:
+    """A column that metrics need, but that no query can return, e.g. for the `where` of a measure.
+
+    It's calculated where the table is read, so the SQL can use all columns of the table. Metrics with the same SQL share it.
+    """
+
+    sql: str
+    spec: MetadataSpec
+
+
+@fast_frozen_dataclass()
 class SimpleMetricInput:
     """Represents the input arguments to construct a simple metric.
 
@@ -84,9 +96,17 @@ class SimpleMetricInput:
     fill_nulls_with: Optional[int]
     # This is the filter in the definition of the simple metric.
     filter: WhereFilterIntersection
-    # The `where` of the measure, which isn't available for metrics yet.
-    where: Optional[str]
+    # Says which rows of the table the metric uses. `None` for all rows.
+    where: Optional[RowColumn]
+    # These choose the row for `min_by` and `max_by`. The key decides between rows with the same `order_by`.
+    order_by: Optional[RowColumn]
+    row_key: Optional[RowColumn]
 
     @cached_property
     def metric_reference(self) -> MetricReference:  # noqa: D102
         return MetricReference(self.name)
+
+    @cached_property
+    def specs_to_choose_row(self) -> AnyLengthTuple[MetadataSpec]:
+        """The columns that the aggregation needs next to the value."""
+        return tuple(column.spec for column in (self.order_by, self.row_key) if column is not None)

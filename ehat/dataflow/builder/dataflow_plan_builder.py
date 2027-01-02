@@ -1227,6 +1227,20 @@ class DataflowPlanBuilder:
                 nodes.append(source_node)
         return nodes
 
+    def _filter_rows_for_measures(
+        self, input_specs: Sequence[SimpleMetricInputSpec], source_nodes: Sequence[DataflowPlanNode]
+    ) -> Sequence[DataflowPlanNode]:
+        """Apply the `where` of the measures before anything else, so that e.g. joins and windows don't see the other rows."""
+        where_columns = {
+            self._manifest_object_lookup.simple_metric_name_to_input[spec.element_name].where for spec in input_specs
+        }
+        assert len(where_columns) == 1, "Inputs with a different `where` need separate nodes"
+        (where_column,) = where_columns
+        if where_column is None:
+            return source_nodes
+        filter_spec = WhereFilterSpec.create_for_column(where_column.spec)
+        return tuple(WhereFilterNode.create(source_node, filter_specs=(filter_spec,)) for source_node in source_nodes)
+
     def _select_source_nodes_with_linkable_specs(
         self, linkable_specs: LinkableSpecSet, source_nodes: Sequence[DataflowPlanNode]
     ) -> Sequence[DataflowPlanNode]:
@@ -1393,9 +1407,12 @@ class DataflowPlanBuilder:
         aggregated_dimension_specs = self._aggregated_dimension_joiner.select_specs(linkable_specs_to_satisfy)
         if simple_metric_input_specs:
             candidate_nodes_for_right_side_of_join += self._source_node_set.source_nodes_for_metric_queries
-            candidate_nodes_for_left_side_of_join += self._select_source_nodes_with_simple_metric_inputs(
-                input_specs=set(simple_metric_input_specs),
-                source_nodes=self._source_node_set.source_nodes_for_metric_queries,
+            candidate_nodes_for_left_side_of_join += self._filter_rows_for_measures(
+                input_specs=simple_metric_input_specs,
+                source_nodes=self._select_source_nodes_with_simple_metric_inputs(
+                    input_specs=set(simple_metric_input_specs),
+                    source_nodes=self._source_node_set.source_nodes_for_metric_queries,
+                ),
             )
             default_join_type = SqlJoinType.LEFT_OUTER
         else:
@@ -2483,8 +2500,9 @@ class DataflowPlanBuilder:
         )
 
         simple_metric_input = simple_metric_recipe.simple_metric_input
-        simple_metric_input_spec = SimpleMetricInputSpec(
-            element_name=simple_metric_input.name,
+        specs_for_aggregation = InstanceSpecSet(
+            simple_metric_input_specs=(SimpleMetricInputSpec(element_name=simple_metric_input.name),),
+            metadata_specs=simple_metric_input.specs_to_choose_row,
         )
         spec_properties = SimpleMetricInputSpecProperties.create_from_simple_metric_inputs((simple_metric_input,))
 
@@ -2693,9 +2711,7 @@ class DataflowPlanBuilder:
                 dimension_calculations=dimension_calculations,
                 custom_granularity_specs=input_filter_linkables.time_dimension_specs_with_custom_grain,
                 where_filter_specs=cumulative_input_filters,
-                specs_to_keep_for_aggregation=balance_specs.as_instance_spec_set.merge(
-                    InstanceSpecSet(simple_metric_input_specs=(simple_metric_input_spec,))
-                ),
+                specs_to_keep_for_aggregation=balance_specs.as_instance_spec_set.merge(specs_for_aggregation),
             )
             if not join_after_expansion:
                 join_targets = ()
@@ -2769,7 +2785,7 @@ class DataflowPlanBuilder:
             if spec not in source_calendars
             and spec not in source_node_recipe.all_linkable_specs_required_for_source_nodes.as_tuple
         ]
-        specs_to_keep_for_aggregation = InstanceSpecSet(simple_metric_input_specs=(simple_metric_input_spec,)).merge(
+        specs_to_keep_for_aggregation = specs_for_aggregation.merge(
             InstanceSpecSet.create_from_specs(queried_linkable_specs.as_tuple)
         )
         filter_specs_after_snapshot: Sequence[WhereFilterSpec] = ()

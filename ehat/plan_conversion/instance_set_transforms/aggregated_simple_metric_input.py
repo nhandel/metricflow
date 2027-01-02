@@ -15,6 +15,9 @@ from ehat_semantics.sql.sql_exprs import (
     SqlExpressionNode,
     SqlFunctionExpression,
     SqlPercentileExpressionArgument,
+    SqlWindowFunction,
+    SqlWindowFunctionExpression,
+    SqlWindowOrderByArgument,
 )
 from ehat_semantics.toolkit.ehat_logging.lazy_formattable import LazyFormat
 
@@ -28,13 +31,6 @@ def create_aggregation_expression(
     simple_metric_input: SimpleMetricInput, argument: SqlExpressionNode
 ) -> SqlFunctionExpression:
     """Return the expression that aggregates the argument as the simple metric says, e.g. `SUM(argument)`."""
-    if simple_metric_input.where is not None:
-        raise InvalidManifestException(
-            LazyFormat(
-                "Metrics can't have a `where`, which should have been an error in the validation.",
-                simple_metric_name=simple_metric_input.name,
-            )
-        )
     aggregation_type = simple_metric_input.agg
     if aggregation_type is not AggregationType.PERCENTILE:
         return SqlFunctionExpression.build_expression_for_non_percentile_aggregation(
@@ -125,8 +121,35 @@ class CreateAggregatedSimpleMetricInputsTransform(InstanceSetTransform[CreateAgg
         aggregated_column_name = aggregated_column_association.column_name
 
         return SqlSelectColumn(
-            expr=create_aggregation_expression(simple_metric_input, read_expression),
+            expr=(
+                self._create_expression_for_one_row(simple_metric_input, read_expression)
+                if simple_metric_input.agg.uses_one_row
+                else create_aggregation_expression(simple_metric_input, read_expression)
+            ),
             column_alias=aggregated_column_name,
+        )
+
+    def _create_expression_for_one_row(
+        self, simple_metric_input: SimpleMetricInput, argument: SqlExpressionNode
+    ) -> SqlFunctionExpression:
+        """Return the value in the row that `order_by` chooses. See `WindowBeforeAggregationSqlBuilder`."""
+        if simple_metric_input.order_by is None or simple_metric_input.row_key is None:
+            raise InvalidManifestException(
+                LazyFormat(
+                    "`min_by` and `max_by` need an `order_by` and a key, which should have been an error in the validation.",
+                    simple_metric_name=simple_metric_input.name,
+                )
+            )
+        order_expr, key_expr = (
+            SqlColumnReferenceExpression.from_column_reference(
+                self._table_alias, self._column_resolver.resolve_spec(column.spec).column_name
+            )
+            for column in (simple_metric_input.order_by, simple_metric_input.row_key)
+        )
+        return SqlWindowFunctionExpression.create(
+            sql_function=SqlWindowFunction.FIRST_VALUE,
+            sql_function_args=(argument,),
+            order_by_args=SqlWindowOrderByArgument.create_for_one_row(simple_metric_input.agg, order_expr, key_expr),
         )
 
     def transform(self, instance_set: InstanceSet) -> CreateAggregatedSimpleMetricInputsResult:  # noqa: D102
