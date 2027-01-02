@@ -78,8 +78,14 @@ def _counts_distinct(node: SqlSelectStatementNode) -> bool:
 
 
 def _percentile_values(node: SqlSelectStatementNode) -> Sequence[SqlExpressionNode]:
-    """Return what the percentiles are calculated from, e.g. `amount` for the median of `amount`."""
-    return tuple(x.order_by_arg for column in node.select_columns for x in (column.expr.as_percentile_expression,) if x)
+    """Return what the percentiles are calculated from, e.g. `amount` for `COALESCE(<median of amount>, 0)`."""
+    return tuple(
+        percentile_expr.order_by_arg
+        for column in node.select_columns
+        for function_expr in column.expr.lineage.function_exprs
+        for percentile_expr in (function_expr.as_percentile_expression,)
+        if percentile_expr
+    )
 
 
 def _have_same_groups(left: SqlSelectStatementNode, right: SqlSelectStatementNode) -> bool:

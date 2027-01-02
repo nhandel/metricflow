@@ -417,6 +417,12 @@ class DefaultSqlExpressionRenderer(SqlExpressionRenderer):
             bind_parameter_set=arg_rendered.bind_parameter_set,
         )
 
+    def _render_as_double(self, expr: SqlExpressionNode) -> SqlExpressionRenderResult:
+        """Render the value as a floating-point number, for a function that gives the result the scale of a DECIMAL."""
+        return self.render_sql_expr(
+            expr if expr.as_cast_to_double_expression else SqlCastToDoubleExpression.create(expr)
+        )
+
     def _validate_granularity_for_engine(self, time_granularity: TimeGranularity) -> None:
         if self.sql_engine and time_granularity in self.sql_engine.unsupported_granularities:
             raise UnsupportedEngineFeatureError(
