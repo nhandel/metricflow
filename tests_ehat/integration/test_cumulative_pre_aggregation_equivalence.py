@@ -560,12 +560,12 @@ def test_cumulative_fill_nulls_and_min_max_equivalence(
         expect_pre_agg=True,
     )
 
-    # SourceScan-merged 2-measure (`SUM` + parsed `SUM_BOOLEAN`) cumulative equivalence.
+    # SourceScan-merged 2-measure (`SUM` + `SUM` of a condition) cumulative equivalence.
     manifest_merged = copy.deepcopy(fixture.semantic_manifest)
     manifest_merged.metrics.append(
         PydanticMetric(
             name="trailing_7_days_instant_bookings",
-            description="Cumulative SUM_BOOLEAN (parsed to SUM) sibling metric",
+            description="Cumulative sum of a condition as a sibling metric",
             type=MetricType.CUMULATIVE,
             type_params=PydanticMetricTypeParams(
                 cumulative_type_params=PydanticCumulativeTypeParams(
@@ -584,7 +584,7 @@ def test_cumulative_fill_nulls_and_min_max_equivalence(
     _assert_equivalent_with_guards(
         caplog=caplog,
         engine=merged_engine,
-        case_name="source_scan_merged_sum_and_sum_boolean_cumulative",
+        case_name="source_scan_merged_sum_and_sum_of_condition_cumulative",
         metrics=("trailing_7_days_bookings", "trailing_7_days_instant_bookings"),
         group_by=(METRIC_TIME_ELEMENT_NAME,),
         time_start="2020-01-01",

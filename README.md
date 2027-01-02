@@ -253,6 +253,7 @@ a model of the orders, and it makes no difference if there is one.
 | `sum` | The sum, or NULL if all values are NULL | 0 |
 | `average`, `median` | The average or median, with decimals. NULL values don't count | NULL |
 | `percentile` | The exact percentile, such as `agg_params: {percentile: 0.9}`. If it's between two values, so is the result | NULL |
+| `stddev` | The sample standard deviation, or NULL if there are fewer than two values. NULL values don't count | NULL |
 | `min`, `max` | The lowest or highest value | NULL |
 | `min_by`, `max_by` | The value in the row with the lowest or highest `order_by`, also if it's NULL | NULL |
 
@@ -268,8 +269,8 @@ a model of the orders, and it makes no difference if there is one.
   `NOT` in the filter. An order without any rows is included too.
 - To count the rows with a condition, use `count` with `where`. It's the only `agg` that doesn't use the column with the name
   of the measure if there's no `expr`.
-- Averages, medians and percentiles are floating-point numbers, so don't compare them with `=`. Very close values can differ in
-  the last digit.
+- Averages, medians, percentiles and standard deviations are floating-point numbers, so don't compare them with `=`. Very
+  close values can differ in the last digit.
 - For `min_by` and `max_by`, rows without an `order_by` come last. If several have the same one, the lowest or highest key of the
   table decides.
 - Filters and time ranges of a query never change the value. The first order of a customer stays the same if the query is
@@ -282,9 +283,8 @@ a model of the orders, and it makes no difference if there is one.
 - The name has one definition. If the model of the orders also has an `is_gift`, that's an error.
 
 Not available: models with validity windows or partitions, fields of other models in `expr`, and metrics that use such a
-dimension as their date. `EXISTS(order__tags ...)` is only for filters, and can't be in an `expr`. `sum_boolean`,
-`non_additive_dimension`, `use_discrete_percentile` and `use_approximate_percentile` aren't available in a measure that a
-dimension uses. Instead of `sum_boolean`, use `count` with `where`.
+dimension as their date. `EXISTS(order__tags ...)` is only for filters, and can't be in an `expr`. `non_additive_dimension`,
+`use_discrete_percentile` and `use_approximate_percentile` aren't available in a measure that a dimension uses.
 
 ### Calculate a dimension from other dimensions
 
@@ -495,6 +495,41 @@ month, and in a cumulative metric, the last one up to that day.
   `expr`.
 - The optimizer never combines metrics with a different `where` or `order_by` in one step, so each of them reads the table. A
   cumulative `min_by` or `max_by` is slower than a cumulative sum, as it can't add up the days first.
+
+## Standard deviation
+
+`agg: stddev` is the sample standard deviation, in a measure or in a metric with its own `agg`:
+
+```yaml
+measures:
+  - {name: price_spread, agg: stddev, expr: price, create_metric: true}
+```
+
+For the prices 2, 4, 4, 4, 5, 5, 7 and 9, it's 2.138. It's a floating-point number in every warehouse.
+
+- NULL values don't count. With no value or only one, the result is NULL.
+- It can't be added up from parts. A cumulative metric calculates it from all rows in the window, so that's slower than a
+  cumulative sum.
+- `fill_nulls_with` is an error, as 0 would say that all values are the same. Conversion metrics can't use it, as they need a
+  number of events.
+- A NaN or an infinity in the values isn't supported. It can stop the whole query on DuckDB, also for the other groups. If it's
+  the only value in its group, the result is NULL.
+- Values become floating-point first, so for numbers with more than about 15 digits, differences in the last digits are lost.
+
+## Count the rows with a condition
+
+There are two ways, which differ if a group has no such row:
+
+| Measure | A group without an open order |
+| --- | --- |
+| `{name: open_orders, agg: sum, expr: CASE WHEN status = 'open' THEN 1 ELSE 0 END}` | 0 |
+| `{name: open_orders, agg: count, where: status = 'open'}` | No row, or empty next to other metrics |
+
+A metric with its own `agg` uses `agg: count`, `expr: "1"` and a `filter` for the second way. With a `non_additive_dimension`,
+use the first way. The second one only chooses from the days that have an open order, so it can give the count of another day.
+Which day it is depends on the `window_choice`.
+
+MetricFlow's `sum_boolean` was the first way. It doesn't exist in ehat, and the error has the replacement.
 
 ## Divide in a derived metric
 

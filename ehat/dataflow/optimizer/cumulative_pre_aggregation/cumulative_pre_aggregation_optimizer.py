@@ -44,9 +44,8 @@ from ehat_semantic_interfaces.type_enums import AggregationType, EntityType, Per
 
 logger = logging.getLogger(__name__)
 
-# COUNT and SUM_BOOLEAN are transformed into SUM during semantic manifest parsing
-# (`ehat_semantic_interfaces/transformations/convert_count.py` and
-# `ehat_semantic_interfaces/transformations/boolean_aggregations.py`), so {SUM, MIN, MAX}
+# COUNT is transformed into SUM during semantic manifest parsing
+# (`ehat_semantic_interfaces/transformations/convert_count.py`), so {SUM, MIN, MAX}
 # covers all decomposable cumulative aggregations under two-stage re-aggregation.
 # Note: for floating-point (IEEE-754) columns, two-stage SUM can differ by rounding ULP due to
 # non-associativity of floating-point addition (just as parallel warehouse execution can).
@@ -225,8 +224,8 @@ class CumulativePreAggregationOptimizer(
 
     On unoptimized plans, `DataflowPlanBuilder` places `JoinOverTimeRangeNode` directly above the raw source node,
     which multiplies raw fact rows by the cumulative window width before entity joins, `WHERE` filters, and
-    aggregation. For decomposable aggregations (`SUM`, `MIN`, `MAX`, which also include parsed `COUNT` and
-    `SUM_BOOLEAN`), this pass transforms:
+    aggregation. For decomposable aggregations (`SUM`, `MIN`, `MAX`, which also include parsed `COUNT`),
+    this pass transforms:
 
         AggregateSimpleMetricInputsNode
           <- SelectorNode

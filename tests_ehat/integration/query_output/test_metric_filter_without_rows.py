@@ -94,12 +94,13 @@ semantic_model:
     - {name: tag_count, expr: "1", agg: sum, create_metric: true}
     - {name: tag_rows, expr: tag_id, agg: count, create_metric: true}
     - {name: tag_names, expr: tag_name, agg: count_distinct, create_metric: true}
-    - {name: gift_tags, expr: "tag_name = 'gift'", agg: sum_boolean, create_metric: true}
+    - {name: gift_tags, expr: "CASE WHEN tag_name = 'gift' THEN 1 ELSE 0 END", agg: sum, create_metric: true}
     - {name: total_weight, expr: weight, agg: sum, create_metric: true}
     - {name: average_weight, expr: weight, agg: average, create_metric: true}
     - {name: lowest_weight, expr: weight, agg: min, create_metric: true}
     - {name: highest_weight, expr: weight, agg: max, create_metric: true}
     - {name: median_weight, expr: weight, agg: median, create_metric: true}
+    - {name: weight_deviation, expr: weight, agg: stddev, create_metric: true}
   dimensions:
     - {name: tag_name, type: categorical}
     - {name: tagged_at, type: time, type_params: {time_granularity: day}}
@@ -301,6 +302,9 @@ def _check_rows(
         ("lowest_weight", "IS NULL", 120),
         ("highest_weight", "IS NULL", 120),
         ("median_weight", "IS NULL", 120),
+        # Order 5 has one tag with a weight, and the weights of order 1 are 1, 3 and 5.
+        ("weight_deviation", "IS NULL", 280),
+        ("weight_deviation", "= 2", 10),
         # The value in the definition of the metric.
         ("tag_count_or_5", "= 5", 80),
         ("tag_count_or_5", "< 3", 220),

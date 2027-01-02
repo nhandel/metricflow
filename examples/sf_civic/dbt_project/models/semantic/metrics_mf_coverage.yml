@@ -14,10 +14,10 @@ metrics:
     type_params:
       measure: cases_311_resolution_hours_median
 
-  # --- Feature #2: agg: sum_boolean ---
+  # --- Feature #2: agg: sum of a condition ---
   - name: cases_311_closed_bool
-    label: "311 Closed Cases (sum_boolean)"
-    description: "Count of closed 311 cases computed via MetricFlow agg: sum_boolean on cross-engine boolean predicate (is_closed = 1)."
+    label: "311 Closed Cases (Sum of a Condition)"
+    description: "Count of closed 311 cases computed via agg: sum of a CASE on a cross-engine boolean predicate (is_closed = 1)."
     type: simple
     type_params:
       measure: cases_311_closed_bool_sum
