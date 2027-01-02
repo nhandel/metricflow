@@ -83,6 +83,9 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
   `competing_paths` of an `AMBIGUOUS_JOIN_PATH` error. If two semantic models give the same
   full name, the error has the names of the semantic models
 - `Dimension` and `TimeDimension` in a filter accept full names, such as `Dimension('order__customer__country')`
+- `data_checks(compiler)` in `ehat.validation.data_checks`, which writes SQL queries for what the joins rely on, e.g. that a
+  primary key is unique, that no two rows with the same natural key are valid at the same time, and that a foreign key has a
+  row to join to. Each query returns the rows that break the rule. ehat never runs them by itself. See the README
 - The [SF Civic example](examples/sf_civic/README.md), a dbt project with 391 metrics on San Francisco's open data
 
 ### Changed

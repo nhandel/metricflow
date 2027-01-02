@@ -87,6 +87,57 @@ print(result.sql)
 that a query reads. To run the SQL too, use [`EhatEngine.query`](ehat/engine/ehat_engine.py) with a
 [`SqlClient`](ehat/protocols/sql_client.py) for your warehouse.
 
+## Check the keys
+
+ehat compiles queries without looking at the rows, so it relies on the keys in the manifest. If two rows of `customers` have
+the same primary key, the orders of that customer count twice, without an error.
+[`data_checks`](ehat/validation/data_checks.py) writes queries that look for this. Each returns the rows that break a rule, and
+no rows if all is well. ehat never runs them by itself, so run them where you have a connection, for example after each load:
+
+```python
+from ehat.validation.data_checks import data_checks
+
+for check in data_checks(compiler):
+    rows = connection.execute(check.sql).fetchall()
+    if rows:
+        print(check.level.value, check.description, rows)
+```
+
+With two rows for customer 1, this prints:
+
+```
+fail No two rows of main.customers have the same `customer_id`. [(1, 2)]
+```
+
+| A query returns | `level` | What happens in queries |
+| --- | --- | --- |
+| Primary or unique keys that several rows have, and dates that are in a calendar twice | `fail` | Rows count more than once |
+| Rows with the same natural key that are valid at the same time, each with the start of the next one | `fail` | Rows count more than once |
+| The number of rows where a primary key, or the date of a calendar, is NULL | `fail` | No join finds these rows |
+| The number of rows where a unique or natural key is NULL | `report` | No join finds these rows, which can be on purpose |
+| Foreign keys without a row in a table that they can be joined to, and how many rows have them | `report` | The rows are in a group without a name |
+| The number of rows where the date of a metric is NULL | `report` | The rows are in the total, but in no time range |
+| Dates that aren't in a calendar with custom periods, and how many rows have them | `report` | The rows are in a period without a name, or in none if the metric has `join_to_timespine` |
+
+- A key is checked in the way that metrics join it. If the tables have the same partition, the key has to be unique in each
+  partition. If a table has validity dates, a foreign key needs a row that is valid at the date of the metric.
+- NULL in a unique key is a `fail` if `min_by` or `max_by` uses the key to choose between rows with the same `order_by`.
+- If all metrics with a date are from measures with a `where`, only those rows need the date. A `filter` of a metric makes no
+  difference, so a check can report rows that the metric doesn't use.
+- Semantic models that have the same key of the same table share a check. `checked_columns` lists all of them.
+- A `description` has names and SQL from the manifest, and never a value from the rows.
+
+These aren't checked:
+
+- Days that are missing in a calendar. Metrics with an `offset_window` or `offset_to_grain`, cumulative metrics and
+  `join_to_timespine` look up dates there, so a missing day can leave out rows or change a number.
+- Foreign keys that are NULL, as that often means that there is none, and a `primary_entity`, as it has no column.
+- The dates and partitions of a longer path. If an order gets the tier of its customer through `customers`, the check looks the
+  tier up at the dates of the metrics about customers, or at any date if there are none, and not at the date of the order. In
+  the same way, it doesn't compare a partition that only the orders and the tiers have.
+- Keys with different types in two tables. Some warehouses find the text `'01'` and the text `'1'` for the number 1.
+- Dates with a `measure`, as they're calculated in the query.
+
 ## Filter by rows in another table
 
 An order can have many tags. Joining them would count an order once per tag, so `order__tag_name` can't be used like a
