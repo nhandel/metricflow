@@ -14,7 +14,7 @@ from ehat_semantic_interfaces.protocols import (
     SemanticModel,
 )
 from ehat_semantic_interfaces.references import MeasureReference, MetricModelReference
-from ehat_semantic_interfaces.type_enums import AggregationType, PeriodAggregation
+from ehat_semantic_interfaces.type_enums import AggregationType, MetricType, PeriodAggregation
 from ehat_semantic_interfaces.validations.shared_measure_and_metric_helpers import (
     SharedMeasureAndMetricHelpers,
 )
@@ -354,9 +354,10 @@ class MeasureAggregationRule(SemanticManifestValidationRule[SemanticManifestT], 
         name_to_metric = {metric.name: metric for metric in semantic_manifest.metrics}
         for metric in semantic_manifest.metrics:
             measures = MeasureAggregationRule._get_measures(metric, reference_to_measure)
-            # A cumulative metric has a `metric` or a `measure`, and after loading both.
+            # A cumulative metric has a `metric` or a `measure`, and after loading both. Other types ignore these settings.
             cumulative_params = metric.type_params.cumulative_type_params
-            metric_input = cumulative_params.metric if cumulative_params is not None else None
+            is_cumulative = metric.type is MetricType.CUMULATIVE
+            metric_input = cumulative_params.metric if is_cumulative and cumulative_params is not None else None
             input_metric = name_to_metric.get(metric_input.name, metric) if metric_input is not None else metric
             limited_agg = MeasureAggregationRule._find_limited_aggregation(
                 input_metric, MeasureAggregationRule._get_measures(input_metric, reference_to_measure)
@@ -429,6 +430,7 @@ class MeasureAggregationRule(SemanticManifestValidationRule[SemanticManifestT], 
         cumulative_params = metric.type_params.cumulative_type_params
         if (
             agg.uses_one_row
+            and metric.type is MetricType.CUMULATIVE
             and cumulative_params is not None
             and cumulative_params.period_agg is PeriodAggregation.AVERAGE
         ):
@@ -457,7 +459,7 @@ class MeasureAggregationRule(SemanticManifestValidationRule[SemanticManifestT], 
         if aggregation_params is None:
             return
         agg = aggregation_params.agg
-        # If it doesn't exist, there are no rows to check, and a query for the metric fails.
+        # If it doesn't exist, there's no key to check, and a query for the metric fails.
         metric_model = name_to_model.get(aggregation_params.semantic_model)
         if metric_model is not None:
             for problem in SharedMeasureAndMetricHelpers.find_problems_for_metrics(
@@ -465,12 +467,13 @@ class MeasureAggregationRule(SemanticManifestValidationRule[SemanticManifestT], 
             ):
                 if problem not in problems_of_measures:
                     yield f"isn't valid. {problem}"
-            for semantic_model, measure in measures:
-                if measure.where is not None and semantic_model.name != metric_model.name:
-                    yield (
-                        f"can't use measure `{measure.name}`. Its `where` is for the rows of semantic model "
-                        f"`{semantic_model.name}`, and the metric has its own aggregation of `{metric_model.name}`."
-                    )
+        for semantic_model, measure in measures:
+            if measure.where is not None and semantic_model.name != aggregation_params.semantic_model:
+                yield (
+                    f"can't use measure `{measure.name}`. Its `where` is for the rows of semantic model "
+                    f"`{semantic_model.name}`, and the metric has its own aggregation of "
+                    f"`{aggregation_params.semantic_model}`."
+                )
         if aggregation_params.where is not None and aggregation_params.where not in {x.where for _, x in measures}:
             yield "isn't valid. `where` is only for measures. Use a `filter` in the metric instead."
         if MeasureAggregationRule._lacks_order_by(agg, aggregation_params.agg_params) and not any(

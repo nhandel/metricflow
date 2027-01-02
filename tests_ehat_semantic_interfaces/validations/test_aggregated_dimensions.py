@@ -696,16 +696,20 @@ def test_own_aggregation_next_to_measure(
 
 
 @pytest.mark.parametrize("is_transformed", (False, True))
-def test_own_aggregation_of_another_model(is_transformed: bool) -> None:
+# The second one doesn't exist.
+@pytest.mark.parametrize("model_name", ("orders", "order"))
+def test_own_aggregation_of_another_model(model_name: str, is_transformed: bool) -> None:
     """The `where` of the measure is for the rows of its own table, which can have columns with the same names."""
-    own_aggregation = "metric_aggregation_params: {semantic_model: orders, agg: count, agg_time_dimension: ordered_at}"
+    own_aggregation = (
+        f"metric_aggregation_params: {{semantic_model: {model_name}, agg: count, agg_time_dimension: ordered_at}}"
+    )
     metric_yaml = _TAG_METRIC.replace("some_measure}", f"some_measure, expr: '1', {own_aggregation}}}")
     for where, expected_problems in (
         (
             ", where: weight > 1",
             [
                 "Metric `some_metric` can't use measure `some_measure`. Its `where` is for the rows of semantic model `tags`, "
-                "and the metric has its own aggregation of `orders`."
+                f"and the metric has its own aggregation of `{model_name}`."
             ],
         ),
         # This isn't useful, but it was already possible.
@@ -736,6 +740,7 @@ def test_where_in_metric() -> None:
 
 
 _LAST_WEIGHT = "agg: max_by, expr: weight, agg_params: {order_by: tagged_at}"
+_BY_TIME = "agg: max_by, agg_params: {order_by: tagged_at}"
 _OWN_LAST_WEIGHT_METRIC = """
 ---
 metric:
@@ -888,13 +893,12 @@ def test_settings_that_do_not_work_with_one_row(
     """The same settings are fine for a sum. A standard deviation can't have a fill value either."""
     changed_yaml = metric_yaml.replace(old, new)
     assert changed_yaml != metric_yaml
-    own_max_by = "agg: max_by, agg_params: {order_by: tagged_at}"
     for measure, metric, expected_problems in (
         (_LAST_WEIGHT, changed_yaml, [f"Metric `some_metric` isn't valid. {message}"]),
-        ("agg: sum, expr: weight", changed_yaml.replace(own_max_by, "agg: sum"), []),
+        ("agg: sum, expr: weight", changed_yaml.replace(_BY_TIME, "agg: sum"), []),
         (
             "agg: stddev, expr: weight",
-            changed_yaml.replace(own_max_by, "agg: stddev"),
+            changed_yaml.replace(_BY_TIME, "agg: stddev"),
             [f"Metric `some_metric` isn't valid. {_NO_FILL_FOR_STDDEV}"] if message == _NO_FILL else [],
         ),
     ):
@@ -904,6 +908,35 @@ def test_settings_that_do_not_work_with_one_row(
         problems = _find_problems(manifest)
         # Loading adds the metric that a cumulative metric reads, which has the problem too.
         assert [problem for problem in problems if "`some_metric`" in problem] == expected_problems
+
+
+@pytest.mark.parametrize("is_transformed", (False, True))
+@pytest.mark.parametrize(
+    "agg, other_agg, settings, expected_problems",
+    (
+        ("max_by", "sum", "fill_nulls_with: 0", [f"Metric `some_metric` isn't valid. {_NO_FILL}"]),
+        ("sum", "max_by", "fill_nulls_with: 0", []),
+        ("max_by", "sum", "join_to_timespine: true", []),
+    ),
+)
+def test_cumulative_settings_of_simple_metric(
+    agg: str, other_agg: str, settings: str, expected_problems: Sequence[str], is_transformed: bool
+) -> None:
+    """A simple metric ignores these settings, so only its own aggregation counts."""
+    last_weight = _OWN_LAST_WEIGHT_METRIC.replace("some_metric", "other_metric")
+    metrics = {"max_by": _OWN_LAST_WEIGHT_METRIC, "sum": _OWN_LAST_WEIGHT_METRIC.replace(_BY_TIME, "agg: sum")}
+    other_metrics = {"max_by": last_weight, "sum": last_weight.replace(_BY_TIME, "agg: sum")}
+    unused_settings = "cumulative_type_params: {metric: {name: other_metric}, period_agg: average}"
+    metric_yaml = metrics[agg].replace(
+        "    expr: weight\n", f"    expr: weight\n    {settings}\n    {unused_settings}\n"
+    )
+    manifest = _build(
+        "{name: some_measure, agg: sum, expr: weight}",
+        _NO_CALCULATION,
+        is_transformed=is_transformed,
+        metric_yaml=f"{metric_yaml}{other_metrics[other_agg]}",
+    ).semantic_manifest
+    assert _find_problems(manifest) == expected_problems
 
 
 @pytest.mark.parametrize("is_transformed", (False, True))
