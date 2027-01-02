@@ -60,6 +60,23 @@ class JoinDescription:
         elif self.join_on_entity is None and self.join_type != SqlJoinType.CROSS_JOIN:
             raise RuntimeError("`join_on_entity` is required unless using CROSS JOIN.")
 
+    @property
+    def partition_join_depth(self) -> int:
+        """How many joins further along also have to match for a row of `join_node`, because of a partition.
+
+        e.g. 1 if `join_node` has customers with their regions, and the region must be in the same partition as the left row.
+        """
+        return max(
+            (
+                len(spec.entity_links)
+                for spec in (
+                    *(join.node_to_join_dimension_spec for join in self.join_on_partition_dimensions),
+                    *(join.node_to_join_time_dimension_spec for join in self.join_on_partition_time_dimensions),
+                )
+            ),
+            default=0,
+        )
+
 
 @dataclass(frozen=True, eq=False)
 class JoinOnEntitiesNode(DataflowPlanNode):

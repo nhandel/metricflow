@@ -67,6 +67,12 @@ class JoinAggregatedDimensionsNode(DataflowPlanNode):
     def _input_semantic_models(self) -> Sequence[SemanticModelReference]:
         return self.read_models
 
+    @override
+    @property
+    def joined_model_names(self) -> Tuple[str, ...]:
+        """Without the ones that the dimensions are calculated from, as those don't lead to other tables."""
+        return self.parent_node.joined_model_names
+
     @property
     def description(self) -> str:  # noqa: D102
         return "Join Dimensions That Are Calculated From Many Rows"

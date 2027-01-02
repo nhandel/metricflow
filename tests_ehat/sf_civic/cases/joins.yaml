@@ -64,3 +64,24 @@
   columns: [edge_event_count]
   rows:
     - [1]
+
+- name: partition_two_joins_away
+  about: >-
+    A crash and a supervisor district are only joined if they have the same tenant. crash_2, crash_3 and crash_5 don't, so they
+    have no district, but still the intersection, which is joined before it.
+  metrics: [traffic_crashes_by_partition]
+  group_by: [intersection__intersection_name, intersection__supervisor_district__district_label]
+  columns:
+    [intersection__intersection_name, intersection__supervisor_district__district_label, traffic_crashes_by_partition]
+  rows:
+    - ["16th St & Valencia St", "District 9", 1]
+    - ["16th St & Valencia St", null, 1]
+    - ["Chestnut St & Scott St", null, 2]
+    - [null, null, 1]
+  metricflow_v2:
+    cause: converter
+    about: "The converter drops `is_partition`, so crashes also match districts of another tenant."
+    rows:
+      - ["16th St & Valencia St", "District 9", 2]
+      - ["Chestnut St & Scott St", "District 2", 2]
+      - [null, null, 1]

@@ -20,6 +20,15 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
+class JoinedModels:
+    """The names of semantic models that are joined one after the other, e.g. `(events, orders, customers)`."""
+
+    model_names: Tuple[str, ...]
+    # The ones that were joined through a role. That's another row, so those can be joined again.
+    model_names_with_role: FrozenSet[str] = frozenset()
+
+
+@dataclass(frozen=True)
 class JoinPlace:
     """Where the next entity of a join path is looked up.
 
@@ -102,9 +111,31 @@ class JoinPathLookup:
         )
         # The results are for a few hundred places at most, and they're the same for each query.
         self.find_steps = lru_cache(maxsize=None)(self._find_steps)
+        self.find_joined_models = lru_cache(maxsize=None)(self._find_joined_models)
 
     def get_models(self, place: JoinPlace) -> Sequence[SemanticModel]:  # noqa: D102
         return tuple(self._models[model_name] for model_name in place.model_names)
+
+    def _join(self, joined_models: JoinedModels, entity: Entity) -> Sequence[JoinedModels]:
+        """Return each way to join another semantic model by an entity of the last one.
+
+        The rules are the same as for the names in the semantic graph: the number of joins is limited, a semantic model is
+        only repeated through a role, and only one can have validity dimensions.
+        """
+        model_names = joined_models.model_names
+        if len(model_names) > MAX_JOIN_HOPS:
+            return ()
+        has_role = entity.role is not None
+        has_history = any(self._models[model_name].has_validity_dimensions for model_name in model_names)
+        return tuple(
+            JoinedModels(
+                model_names=model_names + (next_name,),
+                model_names_with_role=joined_models.model_names_with_role | ({next_name} if has_role else set()),
+            )
+            for next_name in self._joined_model_names[(model_names[-1], entity.reference.element_name)]
+            if (has_role or next_name not in model_names or next_name in joined_models.model_names_with_role)
+            and not (has_history and self._models[next_name].has_validity_dimensions)
+        )
 
     def get_entities(self, place: JoinPlace) -> Sequence[Tuple[SemanticModel, Entity]]:
         """Return the entities at the place, without the one that was used to get there."""
@@ -138,6 +169,19 @@ class JoinPathLookup:
             other_entity.name == entity.name and other_entity.type is not EntityType.FOREIGN
             for other_entity in model.entities
         )
+
+    def _find_joined_models(self, model_name: str, entity_names: Tuple[str, ...]) -> FrozenSet[Tuple[str, ...]]:
+        """Return the semantic models that a name can join, e.g. `{(events, orders, customers)}` for `(order, customer)`."""
+        paths: Sequence[JoinedModels] = (JoinedModels((model_name,)),)
+        for entity_name in entity_names:
+            paths = tuple(
+                next_path
+                for path in paths
+                for entity in self._models[path.model_names[-1]].entities
+                if entity.reference.element_name == entity_name
+                for next_path in self._join(path, entity)
+            )
+        return frozenset(path.model_names for path in paths)
 
     def _find_steps(self, place: JoinPlace) -> Mapping[str, FrozenSet[str]]:
         """Return the entities at the place that lead to each other entity, with at most `MAX_JOIN_HOPS` joins.

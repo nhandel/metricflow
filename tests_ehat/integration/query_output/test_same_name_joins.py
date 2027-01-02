@@ -89,6 +89,44 @@ def test_same_dimension_name_in_both_joined_tables(
 
 
 @pytest.mark.duckdb_only
+def test_same_dimension_name_in_first_and_third_table(
+    simple_semantic_manifest: PydanticSemanticManifest, it_helpers: IntegrationTestHelpers
+) -> None:
+    """Both `companies` and `company_details` are joined by the company, and only the second one has the state.
+
+    `users_latest` has a company and a state as well, so joined to `companies` it also seems to have the state of a company.
+    """
+    manifest = simple_semantic_manifest.copy(deep=True)
+    _add_elements(
+        manifest,
+        "users_latest",
+        entities=(
+            PydanticEntity(
+                name="company",
+                type=EntityType.UNIQUE,
+                expr="CASE WHEN user_id = 'u1612112' THEN 'cpid_0' ELSE user_id END",
+            ),
+        ),
+    )
+    companies = next(model for model in manifest.semantic_models if model.name == "companies")
+    companies.entities = tuple(entity for entity in companies.entities if entity.name == "company")
+    company_details = companies.copy(deep=True)
+    company_details.name = "company_details"
+    company_details.dimensions = [
+        PydanticDimension(name="home_state_latest", type=DimensionType.CATEGORICAL, expr="'NV'")
+    ]
+    manifest.semantic_models = [*manifest.semantic_models, company_details]
+
+    _check_rows(
+        manifest,
+        it_helpers,
+        "views",
+        ("user__company__company_name", "user__company__home_state_latest"),
+        ((_COMPANY, "NV", 3), (None, None, 6)),
+    )
+
+
+@pytest.mark.duckdb_only
 def test_same_table_joined_by_different_entities(
     simple_semantic_manifest: PydanticSemanticManifest, it_helpers: IntegrationTestHelpers
 ) -> None:
