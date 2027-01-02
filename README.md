@@ -360,7 +360,7 @@ month, and in a cumulative metric, the last one up to that day.
 - These are errors with `min_by` and `max_by`: models without a primary or unique entity, models with validity windows or
   partitions, `non_additive_dimension`, `fill_nulls_with`, `period_agg: average`, and conversion metrics. A conversion metric
   can count the rows of a measure with a `where`.
-- True or false isn't a value for a metric. PostgreSQL has no `MAX` for it, so use
+- PostgreSQL has no `MAX` for true or false. For a metric that works in every warehouse, use
   `expr: CASE WHEN is_paid THEN 1 ELSE 0 END`.
 - BigQuery can't group a window function by a floating-point number. If you get an error for such a dimension, cast it in its
   `expr`.

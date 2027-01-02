@@ -229,6 +229,17 @@ def _own_max_by(model_name: str, **settings: object) -> Mapping[str, object]:
             },
             "isn't valid. `fill_nulls_with` isn't available for `max_by`",
         ),
+        # A simple metric ignores the metric of cumulative settings, which is a sum here.
+        (
+            {
+                "type": "simple",
+                "type_params": {
+                    "measure": {"name": "last_issued_permit_cost", "fill_nulls_with": 0},
+                    "cumulative_type_params": {"metric": {"name": "passed_inspections"}},
+                },
+            },
+            "isn't valid. `fill_nulls_with` isn't available for `max_by`",
+        ),
         (
             {
                 "type": "simple",
