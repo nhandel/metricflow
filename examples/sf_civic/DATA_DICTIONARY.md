@@ -362,7 +362,7 @@ Further features the definitions use:
 | Native time grains | Property tax rolls use `year`. Development snapshots use `quarter`. |
 | Ordered saved query with a limit | `sq_311_top_services` ranks ten service names by 311 cases and breaks ties alphabetically. The most common service in Q3 was Street and Sidewalk Cleaning with 11,039 requests. |
 
-### Base metrics (82 manifest metrics and six generated from measures)
+### Base metrics (83 manifest metrics and six generated from measures)
 
 ehat compiles the discrete fire-response percentile on DuckDB, PostgreSQL and Snowflake. ClickHouse, Databricks and Redshift have no exact discrete percentile, so ehat refuses this metric there.
 
@@ -416,7 +416,7 @@ ehat compiles the discrete fire-response percentile on DuckDB, PostgreSQL and Sn
 | **Conversion & `Metric()` Filter (2)** | `permit_30d_conversion_rate`, `high_volume_geo_crashes` | 30d exclusive bounded conversion; `geo_grain != 'citywide_unknown' AND Metric('traffic_crashes', group_by=['geo']) >= 2` | `building_permits`, `permit_issuance_events`, `traffic_crashes` | Deliberately classified `full_rebuild_required` |
 | **Conformance Edge & SCD2 (4)** | `edge_event_count`, `edge_amount_usd_total`, `edge_latency_ms_avg`, `edge_latency_ms_max` | SCD2 temporal join + `>10^16` Decimal overflow + direct AVG | `conformance_edge_events`, `conformance_scd2` | `store_rollup_states: false` on `sq_conformance_edge_scd2_daily` |
 | **Upgrade 3 Coverage — Aggs & Percentiles (4)** | `median_fire_response_seconds`, `median_311_resolution_hours`, `cases_311_closed_bool`, `fire_response_seconds_p90_discrete` | `agg: median` (continuous R-7), `agg: sum_boolean` (`is_closed = 1`), `use_discrete_percentile: true` (`PERCENTILE_DISC`) | `fire_ems_calls_mf_ext`, `cases_311_mf_ext` | ClickHouse uses the same discrete rank as DuckDB and PostgreSQL for non-null inputs. |
-| **Upgrade 3 Coverage — Semi-Additive, Offsets & Time-Spine Fill (5)** | `opening_open_311_backlog_by_geo`, `parking_revenue_month_start`, `parking_revenue_vs_month_start`, `eviction_notices_zero_filled`, `eviction_notices_timespine_filled` | `window_choice: min` + `window_groupings: [geo]`; `offset_to_grain: month`; `fill_nulls_with: 0` & `join_to_timespine: true` | `open_311_backlog_mf_ext`, `parking_transactions`, `evictions` | Semi-additive, grain-offset & outer time-spine zero-fill |
+| **Upgrade 3 Coverage — Semi-Additive, Offsets & Time-Spine Fill (6)** | `opening_open_311_backlog_by_geo`, `parking_revenue_month_start`, `parking_revenue_vs_month_start`, `eviction_notices_zero_filled`, `eviction_notices_timespine_filled`, `eviction_notices_2_days_earlier` | `window_choice: min` + `window_groupings: [geo]`; `offset_to_grain: month`; `fill_nulls_with: 0` & `join_to_timespine: true` | `open_311_backlog_mf_ext`, `parking_transactions`, `evictions` | Semi-additive, grain-offset & outer time-spine zero-fill |
 | **Upgrade 3 Coverage — Conversion & Unique Entity (2)** | `permit_30d_conversions_same_geo`, `parking_txns_via_unique_meter` | Bounded 30d `calculation: conversions` with `constant_properties: geo` excluding `citywide_unknown`; `type: unique` entity join | `permit_filings_cov_ext`, `permit_issuances_cov_ext`, `parking_txns_unique_ext`, `parking_meters_unique_ext` | `permit_30d_conversions_same_geo` is `full_rebuild_required`; unique-entity join is additive |
 | **Upgrade 3 Coverage — Non-Day Granularities (5)** | `hourly_bike_rides`, `hourly_bike_rides_timespine_filled`, `weekly_pulse_crashes`, `weekly_pulse_bike_rides`, `monthly_active_businesses` | Native `hour` (`dim_time_spine_hourly`), `week` (`exec_city_pulse_weekly`), and `month` (`legacy_mart_open_backlog_monthly` point-in-time active businesses) | `bike_trips_hourly`, `city_pulse_weekly_mf`, `open_backlog_monthly_mf` | Exercises non-day granularities & point-in-time SCD2 monthly headcount |
 | **Upgrade 3 Coverage — Nested Derived & Filtered Ratios (5)** | `net_ebike_minus_classic_rides`, `safety_311_pressure_index`, `ebike_spread_per_classic_ride`, `rainy_day_bike_ride_share`, `severe_crash_share_of_dark_crashes` | 1- & 2-level derived-of-derived metrics + single- and dual-side filtered ratios | `bike_trips`, `cases_311`, `traffic_crashes`, `weather_daily` | Derived-of-derived & filtered-ratio compilation |
@@ -483,7 +483,7 @@ Individual aliases accepted by `--sources`: `muni`, `muni_stops`, `muni_routes`,
 
 The first nine sections describe the original civic data and shared warehouse infrastructure. The six packs below add 26 raw tables to the same warehouse, on the same three engines. Each pack is registered in [`packs/`](./packs/), which lists its models, access rules and saved queries.
 
-**The warehouse contains** 46 raw tables, 168 dbt models, 2 seeds, 1,134 data tests, 92 semantic models, 390 metrics in the manifest and 50 saved queries. Pinned snapshot rows by preset are `dev` 1,253,389, `full` 10,706,956, `recent` 1,909,311.
+**The warehouse contains** 46 raw tables, 168 dbt models, 2 seeds, 1,134 data tests, 92 semantic models, 391 metrics in the manifest and 50 saved queries. Pinned snapshot rows by preset are `dev` 1,253,389, `full` 10,706,956, `recent` 1,909,311.
 
 ### Cross-domain joins
 

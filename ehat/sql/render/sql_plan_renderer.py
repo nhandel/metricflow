@@ -333,18 +333,22 @@ class DefaultSqlPlanRenderer(SqlPlanRenderer):
         return SqlPlanRenderResult(sql=f"LIMIT {limit_value}", bind_parameter_set=SqlBindParameterSet())
 
     def _render_exists(self, join: SqlJoinDescription, where: Optional[SqlExpressionNode]) -> SqlPlanRenderResult:
-        """Render a semi-join as a correlated EXISTS on engines without native semi-join syntax."""
+        """Render a semi-join as a condition in the WHERE, for engines without native semi-join syntax."""
         source = self._render_from_section(join.right_source, join.right_source_alias)
-        predicate = self._render_where(join.on_condition)
-        assert predicate
-        inner = ehat_indent(f"SELECT 1\n{source.sql}\n{predicate.sql}", indent_prefix=SqlRenderingConstants.INDENT)
+        assert join.on_condition
+        predicate = self.EXPR_RENDERER.render_sql_expr(join.on_condition)
         params = source.bind_parameter_set.merge(predicate.bind_parameter_set)
-        sql = f"WHERE EXISTS (\n{inner}\n)"
+        sql = f"WHERE {self._render_has_match(source.sql, predicate.sql)}"
         if where:
             condition = self.EXPR_RENDERER.render_sql_expr(where)
             sql += f"\n  AND (\n{ehat_indent(condition.sql, indent_level=2)}\n  )"
             params = params.merge(condition.bind_parameter_set)
         return SqlPlanRenderResult(sql, params)
+
+    def _render_has_match(self, from_section: str, condition: str) -> str:
+        """Return a condition that is true if `condition` is true for a row of `from_section`."""
+        inner = ehat_indent(f"SELECT 1\n{from_section}\nWHERE {condition}", indent_prefix=SqlRenderingConstants.INDENT)
+        return f"EXISTS (\n{inner}\n)"
 
     def visit_select_statement_node(self, node: SqlSelectStatementNode) -> SqlPlanRenderResult:  # noqa: D102
         joins = node.join_descs
