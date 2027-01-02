@@ -343,21 +343,96 @@ def test_invalid_definition(
     assert any(message in issue.message for issue in issues if issue.level == "ERROR"), issues
 
 
+def _own_max_by(model_name: str, **settings: object) -> Mapping[str, object]:
+    """A metric with its own aggregation."""
+    aggregation_params = {
+        "semantic_model": model_name,
+        "agg": "max_by",
+        "agg_params": {"order_by": "week_start"},
+        **settings,
+    }
+    return {"type": "simple", "type_params": {"expr": "1", "metric_aggregation_params": aggregation_params}}
+
+
 @pytest.mark.parametrize(
-    "measure_name, message",
+    "metric, message",
     (
-        ("any_failed_inspection", "`any` is true or false, and the value of a metric has to be a number"),
-        ("last_inspection_result", "`max_by` isn't available for metrics yet"),
-        ("first_passed_inspection_id", "`where` isn't available for metrics yet"),
+        (
+            {"type": "simple", "type_params": {"measure": {"name": "any_failed_inspection"}}},
+            "can't use measure `any_failed_inspection`. `any` is true or false, and the value of a metric has to be a number",
+        ),
+        (
+            {"type": "simple", "type_params": {"measure": {"name": "last_issued_permit_cost", "fill_nulls_with": 0}}},
+            "isn't valid. `fill_nulls_with` isn't available for `max_by`",
+        ),
+        (
+            {
+                "type": "cumulative",
+                "type_params": {
+                    "cumulative_type_params": {"metric": {"name": "last_issued_permit_cost"}, "period_agg": "average"}
+                },
+            },
+            "isn't valid. `period_agg: average` isn't available for `max_by`",
+        ),
+        (
+            {
+                "type": "cumulative",
+                "type_params": {
+                    "fill_nulls_with": 0,
+                    "cumulative_type_params": {"metric": {"name": "last_issued_permit_cost"}},
+                },
+            },
+            "isn't valid. `fill_nulls_with` isn't available for `max_by`",
+        ),
+        # A simple metric ignores the metric of cumulative settings, which is a sum here.
+        (
+            {
+                "type": "simple",
+                "type_params": {
+                    "measure": {"name": "last_issued_permit_cost", "fill_nulls_with": 0},
+                    "cumulative_type_params": {"metric": {"name": "passed_inspections"}},
+                },
+            },
+            "isn't valid. `fill_nulls_with` isn't available for `max_by`",
+        ),
+        (
+            {
+                "type": "simple",
+                "type_params": {
+                    "measure": {"name": "passed_inspections"},
+                    "metric_aggregation_params": {"semantic_model": "building_permits", "agg": "count"},
+                },
+            },
+            "can't use measure `passed_inspections`. Its `where` is for the rows of semantic model `dbi_inspection_lines`",
+        ),
+        (
+            _own_max_by("building_permits", agg_params={}),
+            "isn't valid. `max_by` needs an `order_by`",
+        ),
+        (
+            _own_max_by("building_permits", agg_params={"order_by": " "}),
+            "isn't valid. `max_by` needs an `order_by`",
+        ),
+        (_own_max_by("building_permits", where="is_issued = 1"), "isn't valid. `where` is only for measures"),
+        (
+            _own_max_by("building_permits", non_additive_dimension={"name": "filed_date"}),
+            "isn't valid. `max_by` can't have a `non_additive_dimension`",
+        ),
+        (
+            _own_max_by("businesses_scd2"),
+            "isn't valid. `max_by` can't choose a row, as semantic model `businesses_scd2` has rows that",
+        ),
+        (_own_max_by("city_pulse_weekly_mf"), "isn't valid. `max_by` needs a primary or unique entity"),
     ),
 )
-def test_measure_without_metrics(sf_civic_manifest: PydanticSemanticManifest, measure_name: str, message: str) -> None:
-    """These measures only work for dimensions, so a metric can't ignore a part of them."""
+def test_invalid_metric(
+    sf_civic_manifest: PydanticSemanticManifest, metric: Mapping[str, object], message: str
+) -> None:
+    """A metric can't ignore a part of its settings, or return a row that isn't always the same one."""
     manifest = sf_civic_manifest.copy(deep=True)
-    metric = {"name": "some_metric", "type": "simple", "type_params": {"measure": {"name": measure_name}}}
-    manifest.metrics.append(PydanticMetric.parse_obj(metric))
+    manifest.metrics.append(PydanticMetric.parse_obj({"name": "some_metric", **metric}))
     issues = EhatCompiler(manifest, SqlEngine.DUCKDB).validate().issues
-    expected_text = f"Metric `some_metric` can't use measure `{measure_name}`. {message}"
+    expected_text = f"Metric `some_metric` {message}"
     assert any(expected_text in issue.message for issue in issues if issue.level == "ERROR"), issues
 
 

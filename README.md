@@ -212,8 +212,7 @@ a model of the orders, and it makes no difference if there is one.
 - `entity` can also be the `role` of an entity. A dimension without `measure` and `entity` describes the primary entity, as
   always.
 - A metric can use the same measure, so the formula is only there once. Only such a measure needs a date
-  (`agg_time_dimension`). Metrics can't use `any`, as true or false isn't a number. `min_by`, `max_by` and `where` aren't
-  available in metrics yet.
+  (`agg_time_dimension`). Metrics can't use `any`, as true or false isn't a number. See "Use some rows in a metric".
 - The measure and the dimension need different names.
 - Is something true for every row? Use `any` with the opposite condition, such as `status IS NULL OR status <> 'delivered'`, and
   `NOT` in the filter. An order without any rows is included too.
@@ -410,6 +409,42 @@ semantic_model:
 ```
 
 `allocated_amount` by `deal_share__person` adds up to the total.
+
+## Use some rows in a metric
+
+A measure can have a `where`, and it can take its value from one row with `min_by` or `max_by`. Metrics use it like any other
+measure:
+
+```yaml
+measures:
+  - {name: shipped_orders, agg: count, where: status = 'shipped', create_metric: true}
+  - {name: last_price, agg: max_by, expr: price, agg_params: {order_by: ordered_at}, create_metric: true}
+```
+
+`shipped_orders` by month next to `revenue` still has the revenue of the months without a shipped order. The count is empty
+there, or its `fill_nulls_with`, as for a metric with a `filter`. The `where` is SQL for the columns of the table, and removes
+rows before anything else. The `filter` of a metric is for declared dimensions, also of other tables. A metric can have both,
+and a metric on a measure with a `where` can't turn that off.
+
+`last_price` by month is the price of the last order in each month. By region and month, it's the last one in that region and
+month, and in a cumulative metric, the last one up to that day.
+
+- Filters, joins and `EACH` come before the choice. So with a filter on open orders, it's the last open order.
+- Rows without an `order_by` come last. If several rows have the same one, the lowest key of the table decides for `min_by`, and
+  the highest for `max_by`. If the value in the row is NULL, the result is NULL.
+- It's one row for each group, and not a balance. For the sum of the last row of each account, use `agg: sum` with a
+  `non_additive_dimension`.
+- A metric with its own `agg` can use `min_by` and `max_by` as well, with the `order_by` in `agg_params`. It can't have a
+  `where`. Use a `filter`.
+- These are errors with `min_by` and `max_by`: models without a primary or unique entity, models with validity windows or
+  partitions, `non_additive_dimension`, `fill_nulls_with`, `period_agg: average`, and conversion metrics. A conversion metric
+  can count the rows of a measure with a `where`.
+- PostgreSQL has no `MAX` for true or false. For a metric that works in every warehouse, use
+  `expr: CASE WHEN is_paid THEN 1 ELSE 0 END`.
+- BigQuery can't group a window function by a floating-point number. If you get an error for such a dimension, cast it in its
+  `expr`.
+- The optimizer never combines metrics with a different `where` or `order_by` in one step, so each of them reads the table. A
+  cumulative `min_by` or `max_by` is slower than a cumulative sum, as it can't add up the days first.
 
 ## Divide in a derived metric
 

@@ -1,0 +1,62 @@
+# Metrics that only use some rows of their table: a measure with a `where`, and `min_by` and `max_by`.
+
+- name: rows_that_match_where
+  about: "inspection_1 and inspection_2 passed, both in January. The inspection in March didn't, and is still in the other metric."
+  metrics: [passed_inspections, dbi_inspection_lines_total]
+  group_by: [metric_time__month]
+  columns: [metric_time__month, passed_inspections, dbi_inspection_lines_total]
+  rows:
+    - [2026-01-01, 2, 5]
+    - [2026-03-01, null, 1]
+  metricflow_v2:
+    cause: converter
+    about: "MetricFlow v2's converter doesn't read a measure with a `where`."
+
+- name: rows_that_match_where_by_joined_place
+  about: "permit_0 is in the Castro and permit_1 in the Mission. Only groups with such a row are in the result."
+  metrics: [passed_inspections]
+  group_by: [permit, geo__neighborhood__neighborhood_name]
+  columns: [permit, geo__neighborhood__neighborhood_name, passed_inspections]
+  rows:
+    - ["permit_0", "Castro", 1]
+    - ["permit_1", "Mission", 1]
+  metricflow_v2:
+    cause: converter
+    about: "As in rows_that_match_where."
+
+- name: value_of_first_and_last_row
+  about: "By filing month. In January, permit_1 is the first filed and permit_2 the last issued. In February, permit_3 is the first filed, but it isn't issued, so permit_4 is the last issued."
+  metrics: [first_filed_permit_cost, last_issued_permit_cost, permits_filed]
+  group_by: [metric_time__month]
+  columns: [metric_time__month, first_filed_permit_cost, last_issued_permit_cost, permits_filed]
+  rows:
+    - [2025-12-01, 1000.0, 1000.0, 1]
+    - [2026-01-01, 200.0, 30.0, 2]
+    - [2026-02-01, 4.0, 0.5, 2]
+  metricflow_v2:
+    cause: converter
+    about: "MetricFlow v2's converter doesn't read `min_by` and `max_by`."
+
+- name: value_of_first_and_last_row_by_joined_value
+  about: "permit_0 failed an inspection. Of the others, permit_1 is the first filed and permit_2 the last issued."
+  metrics: [first_filed_permit_cost, last_issued_permit_cost]
+  group_by: [permit__has_failed_inspection]
+  columns: [permit__has_failed_inspection, first_filed_permit_cost, last_issued_permit_cost]
+  rows:
+    - [false, 200.0, 30.0]
+    - [true, 1000.0, 1000.0]
+  metricflow_v2:
+    cause: converter
+    about: "As in value_of_first_and_last_row."
+
+- name: value_of_last_row_in_filter
+  about: "The only permit that isn't issued has no issue date, so it's chosen if there's no other one. The filter comes first."
+  metrics: [last_issued_permit_cost, first_filed_permit_cost]
+  where:
+    - "{{ Dimension('permit__permit_status') }} = 'filed'"
+  columns: [last_issued_permit_cost, first_filed_permit_cost]
+  rows:
+    - [4.0, 4.0]
+  metricflow_v2:
+    cause: converter
+    about: "As in value_of_first_and_last_row."

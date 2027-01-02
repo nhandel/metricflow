@@ -516,6 +516,18 @@ class ComputeMetricsBranchCombiner(DataflowPlanNodeVisitor[ComputeMetricsBranchC
             )
             return ComputeMetricsBranchCombinerResult()
 
+        # Metrics that choose a row by a different `order_by` are calculated separately.
+        left_columns, right_columns = (
+            set(selector_node.include_specs.metadata_specs) for selector_node in (self._current_left_node, node)
+        )
+        if left_columns and right_columns and left_columns != right_columns:
+            self._log_combine_failure(
+                left_node=self._current_left_node,
+                right_node=current_right_node,
+                combine_failure_reason="the metrics choose rows with different columns",
+            )
+            return ComputeMetricsBranchCombinerResult()
+
         # De-dupe so that we don't see the same spec twice in include specs. For example, this can happen with dimension
         # specs since any branch that is merged together needs to output the same set of dimensions.
         combined_node = SelectorNode.create(

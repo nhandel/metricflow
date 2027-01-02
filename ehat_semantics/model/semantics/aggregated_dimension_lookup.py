@@ -96,7 +96,10 @@ class AggregatedDimensionLookup:
             for dimension in semantic_model.dimensions:
                 yield f"Dimension `{dimension.name}` {in_model}", dimension.expr
         for metric in semantic_manifest.metrics:
-            yield f"Metric `{metric.name}`", metric.type_params.expr
+            params = metric.type_params.metric_aggregation_params
+            order_by = params.agg_params.order_by if params is not None and params.agg_params is not None else None
+            for expr in (metric.type_params.expr, order_by):
+                yield f"Metric `{metric.name}`", expr
 
     @staticmethod
     def _check_has_no_exists(description: str, expr: Optional[str]) -> None:

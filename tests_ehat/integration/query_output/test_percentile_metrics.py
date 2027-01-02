@@ -406,6 +406,8 @@ def test_bigquery(
     for sql in _create_sql(bigquery, query):
         if "OVER (" not in sql or "WITHIN GROUP" in sql or "APPROX_QUANTILES" in sql:
             pytest.fail(f"Expected only window functions in {sql}")
+        if "-- Calculate Percentiles" not in sql:
+            pytest.fail(f"Expected the comment for SQL that only calculates percentiles in {sql}")
         # A name in the GROUP BY is the selected column. In DuckDB, it can also be a column of a table.
         sql = re.sub(r"GROUP BY\s+\w+(\s+, \w+)*", "GROUP BY ALL", sql)
         _check_rows(ddl_sql_client, _convert_to_duckdb_sql(sql), query)

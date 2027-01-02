@@ -471,6 +471,12 @@ def test_tags_are_only_read_for_queries_that_need_them(engine: EhatEngine) -> No
             'where: "EXISTS(order__tags)"',
             "Measure `public_notes` in semantic model `order_notes`",
         ),
+        (
+            "  name: gift_dimension_revenue\n  type: simple\n  type_params: {measure: revenue}",
+            "  name: gift_dimension_revenue\n  type: simple\n  type_params:\n    expr: amount\n    metric_aggregation_params: "
+            '{semantic_model: orders, agg: max_by, agg_params: {order_by: "EXISTS(order__tags)"}}',
+            "Metric `gift_dimension_revenue`",
+        ),
     ),
 )
 def test_exists_in_expr(it_helpers: IntegrationTestHelpers, old: str, new: str, message: str) -> None:
