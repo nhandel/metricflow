@@ -14,7 +14,6 @@ from ehat_semantic_interfaces.parsing.dir_to_model import (
     parse_yaml_files_to_validation_ready_semantic_manifest,
 )
 from ehat_semantic_interfaces.parsing.objects import YamlConfigFile
-from ehat_semantic_interfaces.validations.semantic_manifest_validator import SemanticManifestValidator
 from tests_ehat_semantic_interfaces.example_project_configuration import (
     EXAMPLE_PROJECT_CONFIGURATION_YAML_CONFIG_FILE,
 )
@@ -32,7 +31,6 @@ _MODEL: Mapping[str, object] = {
     ],
 }
 _IS_GIFT = "tag_name = 'gift' OR color = 'red'"
-_SUM_OF_IS_GIFT = {"agg": "sum", "expr": f"CASE WHEN {_IS_GIFT} THEN 1 ELSE 0 END"}
 
 
 def _build(
@@ -43,11 +41,12 @@ def _build(
         {"semantic_model": {**_MODEL, "measures": [*measures]}},
         *({"metric": metric} for metric in metrics),
     )
+    return _build_from_yaml("\n---\n".join(json.dumps(x, indent=2) for x in documents))
+
+
+def _build_from_yaml(contents: str) -> SemanticManifestBuildResult:
     return parse_yaml_files_to_validation_ready_semantic_manifest(
-        [
-            EXAMPLE_PROJECT_CONFIGURATION_YAML_CONFIG_FILE,
-            YamlConfigFile(filepath="shop.yaml", contents="\n---\n".join(json.dumps(x, indent=2) for x in documents)),
-        ],
+        [EXAMPLE_PROJECT_CONFIGURATION_YAML_CONFIG_FILE, YamlConfigFile(filepath="shop.yaml", contents=contents)],
         raise_issues_as_exceptions=False,
     )
 
@@ -89,13 +88,29 @@ def _create_metric(agg: str, **type_params: object) -> Mapping[str, object]:
                 f"match, use `agg: count` without an `expr` and with `where: ({_IS_GIFT}) AND (weight > 2)`.",
             ),
         ),
+        # There is no replacement with `count` for the last day, see `test_sum_boolean_replacement.py`. This measure has no name.
+        (
+            (
+                {"name": "tag_count", "agg": "count"},
+                {
+                    "agg": "sum_boolean",
+                    "expr": _IS_GIFT,
+                    "non_additive_dimension": {"name": "tagged_at", "window_choice": "max"},
+                },
+            ),
+            (),
+            (
+                "Measure 2 in semantic model `tags` has `agg: sum_boolean`, which doesn't exist anymore. For the same numbers, "
+                f"use `agg: sum` with `expr: CASE WHEN {_IS_GIFT} THEN 1 ELSE 0 END`.",
+            ),
+        ),
         (
             (),
             (_create_metric("sum_boolean", expr=_IS_GIFT),),
             (
                 "Metric `gifts` has `agg: sum_boolean`, which doesn't exist anymore. For the same numbers, use `agg: sum` with "
                 f"`expr: CASE WHEN {_IS_GIFT} THEN 1 ELSE 0 END`. To leave out groups without a match, use `agg: count` with "
-                f"`expr: 1`, and a `filter` on dimensions that says the same as `{_IS_GIFT}`.",
+                f'`expr: "1"`, and a `filter` on dimensions that says the same as `{_IS_GIFT}`.',
             ),
         ),
     ),
@@ -119,28 +134,19 @@ def test_replacement(
 
 
 @pytest.mark.parametrize(
-    "measure, metric",
+    "document, message",
     (
-        ({"name": "gift_tags", "create_metric": True, **_SUM_OF_IS_GIFT}, None),
-        ({"name": "gift_tags", "agg": "count", "where": _IS_GIFT, "create_metric": True}, None),
-        (None, _create_metric("sum", expr=_SUM_OF_IS_GIFT["expr"])),
-        (None, {**_create_metric("count", expr="1"), "filter": "{{ Dimension('tag__tag_name') }} = 'gift'"}),
+        ("semantic_model: {name: tags, measures: [gift_tags]}", "'gift_tags' is not of type 'object'"),
+        ("metric: {name: gifts, type: simple, type_params: sum_boolean}", "'sum_boolean' is not of type 'object'"),
+        ("semantic_model: {name: tags, measures: [{name: gift_tags, agg: sum_bool}]}", "'sum_bool' is not one of"),
+        ("metric:", "None is not of type 'object'"),
+        ("metric: gifts", "'gifts' is not of type 'object'"),
+        ("metric: [gifts]", "['gifts'] is not of type 'object'"),
+        ("semantic_model:", "None is not of type 'object'"),
+        ("semantic_model: []", "[] is not of type 'object'"),
     ),
 )
-def test_replacement_is_valid(measure: Mapping[str, object] | None, metric: Mapping[str, object] | None) -> None:
-    """What the message says works."""
-    result = _build((measure,) if measure else (), (metric,) if metric else ())
-    assert result.issues.errors == ()
-    validator = SemanticManifestValidator[PydanticSemanticManifest]()
-    assert validator.validate_semantic_manifest(result.semantic_manifest).errors == ()
-
-
-def test_malformed_definitions() -> None:
+def test_malformed_definition(document: str, message: str) -> None:
     """Something else that's wrong still has its own error."""
-    for measures, metrics, message in (
-        (("gift_tags",), (), "is not of type 'object'"),
-        ((), ({"name": "gifts", "type": "simple", "type_params": "sum_boolean"},), "is not of type 'object'"),
-        (({"name": "gift_tags", "agg": "sum_bool"},), (), "'sum_bool' is not one of"),
-    ):
-        errors = _build(measures, metrics).issues.errors  # type: ignore[arg-type]
-        assert any(message in error.message for error in errors), errors
+    (error, *_) = _build_from_yaml(document).issues.errors
+    assert message in error.message

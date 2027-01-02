@@ -15,9 +15,9 @@ MetricFlow 0.214.0. The first section lists what changed in the fork. The sectio
 - Support for Python versions before 3.15
 - `DataflowPlanOptimization.enabled_optimizations()`. Use `all_optimizations()`
 - `agg: sum_boolean`. Use `agg: sum` with `expr: CASE WHEN <expr> THEN 1 ELSE 0 END`, which gives the same numbers. Or use
-  `agg: count` with a `where` in a measure, or with a `filter` in a metric with its own `agg`. Those leave out groups without a
-  match. The error has the replacement for each measure and metric. `BooleanAggregationRule` and
-  `BooleanMeasureAggregationRule` are gone too
+  `agg: count` with a `where` in a measure, or with `expr: "1"` and a `filter` in a metric with its own `agg`. Those leave out
+  groups without a match, so don't use them with a `non_additive_dimension`. The error has the replacement for each measure and
+  metric. `BooleanAggregationRule` and `BooleanMeasureAggregationRule` are gone too
 - `OutputColumnOrderMode.LEGACY_TYPE_GROUPED`. Use `TYPE_GROUPED` or `INPUT_ORDER`
 
 ### Renamed

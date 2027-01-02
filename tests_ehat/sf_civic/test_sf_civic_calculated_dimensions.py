@@ -302,7 +302,7 @@ def test_sum_boolean(sf_civic_manifest: PydanticSemanticManifest) -> None:
         "`expr: CASE WHEN unit_type = 'MEDIC' THEN 1 ELSE 0 END`",
         "`agg: count` without an `expr` and with `where: unit_type = 'MEDIC'`",
         "`expr: CASE WHEN unit_type = 'ENGINE' THEN 1 ELSE 0 END`",
-        "`agg: count` with `expr: 1`, and a `filter` on dimensions that says the same as `unit_type = 'ENGINE'`",
+        """`agg: count` with `expr: "1"`, and a `filter` on dimensions that says the same as `unit_type = 'ENGINE'`""",
     ):
         assert text in issue.detail
 
