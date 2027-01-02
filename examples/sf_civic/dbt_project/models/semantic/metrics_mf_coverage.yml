@@ -231,3 +231,152 @@ metrics:
         alias: dark_crashes_den
         filter: |
           {{ Dimension('crash__lighting_condition') }} LIKE 'Dark%'
+
+  # --- Feature #15: Running totals with other period aggregations, and of distinct values ---
+  - name: rolling_7d_cases_311_average
+    label: "Rolling 7-Day 311 Cases (Average of the Period)"
+    description: "7-day trailing count of opened 311 cases, averaged over the days of a longer period that have one."
+    type: cumulative
+    type_params:
+      measure: cases_311_opened_count
+      cumulative_type_params:
+        window: 7 days
+        period_agg: average
+    config:
+      meta:
+        ehat_server:
+          summable: false
+          non_additive_dims:
+            - "metric_time"
+            - "metric_time__day"
+            - "metric_time__week"
+            - "metric_time__month"
+            - "metric_time__quarter"
+            - "metric_time__year"
+            - "metric_time__sf_fiscal_quarter"
+            - "metric_time__sf_fiscal_year"
+
+  - name: rolling_7d_cases_311_first
+    label: "Rolling 7-Day 311 Cases (First of the Period)"
+    description: "7-day trailing count of opened 311 cases on the first day of a longer period that has a count."
+    type: cumulative
+    type_params:
+      measure: cases_311_opened_count
+      cumulative_type_params:
+        window: 7 days
+        period_agg: first
+    config:
+      meta:
+        ehat_server:
+          summable: false
+          non_additive_dims:
+            - "metric_time"
+            - "metric_time__day"
+            - "metric_time__week"
+            - "metric_time__month"
+            - "metric_time__quarter"
+            - "metric_time__year"
+            - "metric_time__sf_fiscal_quarter"
+            - "metric_time__sf_fiscal_year"
+
+  - name: mtd_bike_start_places
+    label: "Places With a Ride, Month to Date"
+    description: "Number of places where a ride started so far this month. Each place counts once."
+    type: cumulative
+    type_params:
+      measure: bike_start_geo_distinct
+      cumulative_type_params:
+        grain_to_date: month
+        period_agg: last
+    filter: |
+      {{ Dimension('geo__geo_grain') }} != 'citywide_unknown'
+    config:
+      meta:
+        ehat_server:
+          summable: false
+          non_additive_dims:
+            - "metric_time"
+            - "metric_time__day"
+            - "metric_time__week"
+            - "metric_time__month"
+            - "metric_time__quarter"
+            - "metric_time__year"
+            - "metric_time__sf_fiscal_quarter"
+            - "metric_time__sf_fiscal_year"
+
+  - name: all_time_bike_start_places
+    label: "Places With a Ride, All Time"
+    description: "Number of places where a ride started so far. Each place counts once."
+    type: cumulative
+    type_params:
+      measure: bike_start_geo_distinct
+      cumulative_type_params:
+        period_agg: last
+    filter: |
+      {{ Dimension('geo__geo_grain') }} != 'citywide_unknown'
+    config:
+      meta:
+        ehat_server:
+          summable: false
+          non_additive_dims:
+            - "metric_time"
+            - "metric_time__day"
+            - "metric_time__week"
+            - "metric_time__month"
+            - "metric_time__quarter"
+            - "metric_time__year"
+            - "metric_time__sf_fiscal_quarter"
+            - "metric_time__sf_fiscal_year"
+
+  - name: rolling_7d_bike_start_places_first
+    label: "Places With a Ride, Rolling 7 Days (First of the Period)"
+    description: "Number of places where a ride started in the last 7 days, on the first day of a longer period that has a count."
+    type: cumulative
+    type_params:
+      measure: bike_start_geo_distinct
+      cumulative_type_params:
+        window: 7 days
+        period_agg: first
+    filter: |
+      {{ Dimension('geo__geo_grain') }} != 'citywide_unknown'
+    config:
+      meta:
+        ehat_server:
+          summable: false
+          non_additive_dims:
+            - "metric_time"
+            - "metric_time__day"
+            - "metric_time__week"
+            - "metric_time__month"
+            - "metric_time__quarter"
+            - "metric_time__year"
+            - "metric_time__sf_fiscal_quarter"
+            - "metric_time__sf_fiscal_year"
+
+  # --- Feature #16: An offset of a metric that has an offset itself ---
+  - name: parking_revenue_mom_change_prev_month
+    label: "Parking Revenue Month-over-Month Change, Previous Month ($)"
+    description: "The change of the month before, for comparing two changes in a row."
+    type: derived
+    type_params:
+      expr: "prev_change"
+      metrics:
+        - name: parking_revenue_mom_change
+          alias: prev_change
+          offset_window: 1 month
+
+  # --- Feature #17: Conversion between two tables ---
+  - name: permit_inspections_within_30d_same_geo
+    label: "Inspections Within 30 Days of Filing (Same Geo)"
+    description: "Inspection lines less than 30 days after their permit was filed, with the same geo_id as the permit."
+    type: conversion
+    type_params:
+      conversion_type_params:
+        base_measure: permits_filed_count
+        conversion_measure: dbi_inspection_line_count
+        entity: permit
+        window: 30 days
+        calculation: conversions
+        constant_properties:
+          - base_property: geo
+            conversion_property: geo
