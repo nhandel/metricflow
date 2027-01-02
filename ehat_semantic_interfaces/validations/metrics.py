@@ -638,7 +638,8 @@ class ConversionMetricRule(SemanticManifestValidationRule[SemanticManifestT], Ge
                         metric=MetricModelReference(metric_name=main_metric.name),
                     ),
                     message=f"For conversion metrics, the input {input_object_type.lower()} must be "
-                    f"COUNT/SUM(1)/COUNT_DISTINCT. {input_object_type} '{input_name}' is agg type: {agg_type}",
+                    f"COUNT/SUM(1)/COUNT_DISTINCT. {input_object_type} '{input_name}' is agg type: {agg_type}, "
+                    "and a conversion metric needs a number of events.",
                 )
             )
         return issues

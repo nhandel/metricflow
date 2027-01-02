@@ -80,34 +80,6 @@ def simple_manifest_object_lookup(  # noqa: D103
     return ManifestObjectLookup(simple_semantic_manifest)
 
 
-def test_sum_boolean_aggregation(
-    ehat_engine_test_fixture_mapping: Mapping[SemanticManifestSetup, EhatEngineTestFixture],
-    simple_manifest_object_lookup: ManifestObjectLookup,
-) -> None:
-    """Checks for function expression handling for instant_bookings, a SUM_BOOLEAN type metric in the simple model."""
-    simple_metric_input_name = "instant_bookings"
-    instance_set = __get_filtered_simple_metric_input_instance_set(
-        "bookings_source", simple_metric_input_name, ehat_engine_test_fixture_mapping
-    )
-
-    select_column_set: SelectColumnSet = (
-        CreateAggregatedSimpleMetricInputsTransform(
-            __SOURCE_TABLE_ALIAS,
-            DunderColumnAssociationResolver(),
-            manifest_object_lookup=simple_manifest_object_lookup,
-        )
-        .transform(instance_set=instance_set)
-        .select_column_set
-    )
-
-    assert len(select_column_set.simple_metric_input_columns) == 1
-    measure_column = select_column_set.simple_metric_input_columns[0]
-    expr = measure_column.expr
-    assert isinstance(expr, SqlAggregateFunctionExpression)
-    # The SUM_BOOLEAN aggregation type is transformed to SUM at model parsing time
-    assert expr.sql_function == SqlFunction.SUM
-
-
 def test_avg_aggregation(
     ehat_engine_test_fixture_mapping: Mapping[SemanticManifestSetup, EhatEngineTestFixture],
     simple_manifest_object_lookup: ManifestObjectLookup,

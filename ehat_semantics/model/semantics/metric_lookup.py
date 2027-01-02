@@ -315,7 +315,7 @@ class MetricLookup:
         A count or a sum of nothing is 0, e.g. the number of tags for an order without tags. There is no average, maximum
         or ratio of nothing. `fill_nulls_with` takes precedence, as it's the value that the user chose.
 
-        This doesn't distinguish counts from other sums since a `count` or `sum_boolean` is a `sum` in the manifest used
+        This doesn't distinguish counts from other sums since a `count` is a `sum` in the manifest used
         for queries.
         """
         metric = self.get_metric(metric_reference)
@@ -332,7 +332,6 @@ class MetricLookup:
                 aggregation_type is AggregationType.COUNT
                 or aggregation_type is AggregationType.COUNT_DISTINCT
                 or aggregation_type is AggregationType.SUM
-                or aggregation_type is AggregationType.SUM_BOOLEAN
             ):
                 return 0
             elif (
@@ -341,6 +340,7 @@ class MetricLookup:
                 or aggregation_type is AggregationType.MAX
                 or aggregation_type is AggregationType.MEDIAN
                 or aggregation_type is AggregationType.PERCENTILE
+                or aggregation_type is AggregationType.STDDEV
                 or aggregation_type is AggregationType.MIN_BY
                 or aggregation_type is AggregationType.MAX_BY
                 # Metrics can't have this, see `MeasureAggregationRule`.

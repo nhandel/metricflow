@@ -365,6 +365,22 @@ class ClickHouseSqlExpressionRenderer(DefaultSqlExpressionRenderer):
         )
 
     @override
+    def visit_function_expr(self, node: SqlAggregateFunctionExpression) -> SqlExpressionRenderResult:
+        """Return NULL for the standard deviation of one value, which is `nan` or `inf` in ClickHouse.
+
+        `stddevSamp`, which is also the one that ClickHouse uses for `STDDEV_SAMP`, can be far off for large numbers that are
+        close together. e.g. it's 0 instead of 5.48 for 1000000004, 1000000007, 1000000013 and 1000000016.
+        """
+        if node.sql_function is not SqlFunction.STDDEV_SAMP:
+            return super().visit_function_expr(node)
+        (argument,) = node.sql_function_args
+        rendered = self._render_as_double(argument)
+        return SqlExpressionRenderResult(
+            sql=f"CASE WHEN COUNT({rendered.sql}) > 1 THEN stddevSampStable({rendered.sql}) END",
+            bind_parameter_set=rendered.bind_parameter_set,
+        )
+
+    @override
     def visit_generate_uuid_expr(self, node: SqlGenerateUuidExpression) -> SqlExpressionRenderResult:
         """Generate UUID for ClickHouse.
 
