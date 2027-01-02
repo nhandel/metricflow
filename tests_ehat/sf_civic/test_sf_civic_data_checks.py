@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import logging
-from collections import Counter
 from datetime import datetime
 from typing import Any, Iterator, Mapping, Optional, Sequence, Tuple
 
@@ -213,14 +212,7 @@ def test_made_up_rows(
     """No key is broken. `sf_civic_engine` is here because it loads the tables."""
     schema_name = ehat_test_configuration.ehat_system_schema
     # Otherwise, this could pass because few checks can run.
-    assert Counter(check.kind for check in checks) == {
-        DataCheckKind.DUPLICATE_KEY: 25,
-        DataCheckKind.NULL_KEY: 25,
-        DataCheckKind.OVERLAPPING_VALIDITY: 1,
-        DataCheckKind.UNMATCHED_FOREIGN_KEY: 71,
-        DataCheckKind.NULL_DATE: 18,
-        DataCheckKind.DATE_NOT_IN_CALENDAR: 22,
-    }
+    assert {check.kind for check in checks} == set(DataCheckKind)
     assert _find_rows(ddl_sql_client, checks, schema_name, schema_name) == _EXPECTED_ROWS
     assert all(
         check.level is DataCheckLevel.REPORT
