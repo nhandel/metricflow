@@ -1639,7 +1639,9 @@ class DataflowPlanBuilder:
             )
         # TODO: test multi-hop with custom grains
         multi_hop_specs = tuple(
-            spec for spec in linkable_specs_to_satisfy_tuple if spec not in aggregated_dimension_specs
+            # The table with the last key already has the dimension, so e.g. `order__customer__first_order_at` is in orders.
+            replace(spec, entity_links=spec.entity_links[:-1]) if spec in aggregated_dimension_specs else spec
+            for spec in linkable_specs_to_satisfy_tuple
         )
         if DataflowPlanBuilder._contains_multihop_linkables(multi_hop_specs):
             candidate_nodes_for_right_side_of_join = list(

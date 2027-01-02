@@ -1596,8 +1596,12 @@ def test_two_roles_in_a_name(engine_factory: _EngineFactory) -> None:
         extra_yaml=_CALLERS_YAML,
     )
     rows_for_name: Mapping[str, Tuple[_Row, ...]] = {
+        "caller__customer__region__manager": (("Bob", 30),),
+        "caller__customer__sales_region__manager": (("Ann", 30),),
         "caller__region__manager": (("Bob", 30),),
         "caller__sales_region__manager": (("Ann", 30),),
+        "order__customer__region__manager": (("Ann", 10), ("Bob", 20)),
+        "order__customer__sales_region__manager": (("Bob", 10), ("Ann", 20)),
     }
     candidate_paths = tuple(rows_for_name)
     assert _get_candidate_paths(engine, metric, ("customer__region__manager",)) == candidate_paths

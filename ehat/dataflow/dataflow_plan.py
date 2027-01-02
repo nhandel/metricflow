@@ -99,6 +99,11 @@ class DataflowPlanNode(DagNode["DataflowPlanNode"], Visitable, ABC):
             model_name for node in self.parent_nodes for model_name in node.joined_model_names
         )
 
+    @property
+    def joins_by_later_partition(self) -> bool:
+        """Whether the node has a join with `JoinDescription.has_partition_further_along`."""
+        return any(node.joins_by_later_partition for node in self.parent_nodes)
+
 
 class DataflowPlan(EhatDag[DataflowPlanNode]):
     """Describes the flow of metric data as it goes from source nodes to sink nodes in the graph."""

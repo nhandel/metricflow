@@ -64,3 +64,16 @@
   metricflow_v2:
     cause: v2_refuses
     about: "As in default_join_path."
+
+- name: default_join_path_with_three_joins
+  about: "Trip to station to place to neighborhood. As above, each metric uses its station in the city."
+  metrics: [bart_selected_pair_sf_to_outside_trips, bart_selected_pair_outside_to_sf_trips]
+  group_by: [neighborhood__neighborhood_name]
+  columns: [neighborhood__neighborhood_name, bart_selected_pair_sf_to_outside_trips, bart_selected_pair_outside_to_sf_trips]
+  rows:
+    - ["Castro", 5, 3]
+    - ["Mission", 10, null]
+    - [null, null, null]
+  metricflow_v2:
+    cause: v2_refuses
+    about: "As in default_join_path."

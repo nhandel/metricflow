@@ -187,7 +187,7 @@ def test_decision_at_the_next_semantic_model() -> None:
         pytest.param(
             {"events": _BY_ORDER.replace("[customer]", "[customer, store]")},
             {},
-            "has `store` in `default_path_to` of `order`, but it doesn't lead to an entity with that name in 2 joins",
+            "has `store` in `default_path_to` of `order`, but it doesn't lead to an entity with that name in 3 joins",
             id="unknown_name",
         ),
         pytest.param(
@@ -290,6 +290,17 @@ _PLACES: Mapping[str, str] = {
 }
 
 
+def test_split_after_two_joins() -> None:
+    """An account of a customer has a city as well as the store."""
+    models = {
+        **_PLACES,
+        "orders": "[{name: order, type: primary}, {name: customer, type: foreign}]",
+        "customers": "[{name: customer, type: primary}, {name: store, type: foreign}, {name: address, type: foreign}]",
+    }
+    (problem,) = _find_problems(_load(models))
+    assert "`customers` has multiple paths to `city`: through `address`, `store`" in problem
+
+
 def test_split_after_one_join() -> None:
     """An order gets to the city in two ways. This is the comparison for the tests below."""
     (problem,) = _find_problems(_load(_PLACES))
@@ -299,11 +310,12 @@ def test_split_after_one_join() -> None:
 @pytest.mark.parametrize(
     "models",
     (
-        # Two joins get to the area, but the city is only in the next semantic model.
+        # Three joins get to the district, but the city is only in the next semantic model.
         pytest.param(
             {
                 "addresses": "[{name: address, type: primary}, {name: area, type: foreign}]",
-                "areas": "[{name: area, type: primary}, {name: city, type: foreign}]",
+                "areas": "[{name: area, type: primary}, {name: district, type: foreign}]",
+                "districts": "[{name: district, type: primary}, {name: city, type: foreign}]",
             },
             id="too_many_joins",
         ),
@@ -314,6 +326,15 @@ def test_split_after_one_join() -> None:
                 "orders": "[{name: order, type: primary}, {name: store, type: foreign}, {name: event, type: foreign}]",
             },
             id="back_to_the_metric",
+        ),
+        # The customer of the first order would be `order__customer__first_order__customer`, but a name has each entity once.
+        pytest.param(
+            {
+                "orders": "[{name: order, type: primary}, {name: customer, type: foreign}]",
+                "customers": "[{name: customer, type: primary}, {name: order, role: first_order, type: foreign}, "
+                "{name: order, role: last_order, type: foreign}]",
+            },
+            id="same_entity_again",
         ),
     ),
 )
@@ -359,7 +380,8 @@ def test_default_that_is_too_far_for_one_metric() -> None:
         **_PLACES,
         "orders": _PLACES["orders"].replace("name: store,", "name: store, default_path_to: [city],"),
         "stores": "[{name: store, type: primary}, {name: area, type: foreign}]",
-        "areas": "[{name: area, type: primary}, {name: city, type: foreign}]",
+        "areas": "[{name: area, type: primary}, {name: district, type: foreign}]",
+        "districts": "[{name: district, type: primary}, {name: city, type: foreign}]",
     }
     metrics_yaml = "metric: {name: orders, type: simple, type_params: {measure: orders_count}}"
     assert _find_problems(_load(models, metrics_yaml=metrics_yaml)) == []

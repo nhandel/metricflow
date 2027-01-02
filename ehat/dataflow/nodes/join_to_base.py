@@ -61,21 +61,24 @@ class JoinDescription:
             raise RuntimeError("`join_on_entity` is required unless using CROSS JOIN.")
 
     @property
-    def partition_join_depth(self) -> int:
-        """How many joins further along also have to match for a row of `join_node`, because of a partition.
+    def has_partition_further_along(self) -> bool:
+        """Whether a row of `join_node` only matches if another table that is joined to it has a row in the right partition.
 
-        e.g. 1 if `join_node` has customers with their regions, and the region must be in the same partition as the left row.
+        e.g. if `join_node` has customers with their regions, and the region must be in the same partition as the left row.
         """
-        return max(
-            (
-                len(spec.entity_links)
-                for spec in (
-                    *(join.node_to_join_dimension_spec for join in self.join_on_partition_dimensions),
-                    *(join.node_to_join_time_dimension_spec for join in self.join_on_partition_time_dimensions),
-                )
-            ),
-            default=0,
+        return (
+            any(join.node_to_join_dimension_spec.entity_links for join in self.join_on_partition_dimensions)
+            or any(
+                join.node_to_join_time_dimension_spec.entity_links for join in self.join_on_partition_time_dimensions
+            )
+            # The join can also be inside, e.g. from orders to the customers with their regions.
+            or self.join_node.joins_by_later_partition
         )
+
+    @property
+    def partition_match_count(self) -> int:
+        """How many semantic models all have to match because of a partition, or 0 if only the first one has to."""
+        return len(self.join_node.joined_model_names) if self.has_partition_further_along else 0
 
 
 @dataclass(frozen=True, eq=False)
@@ -118,6 +121,13 @@ class JoinOnEntitiesNode(DataflowPlanNode):
             for filter_spec in join_target.existence_filters
             for exists_match in filter_spec.exists_matches
             for model_reference in exists_match.model_references
+        )
+
+    @override
+    @property
+    def joins_by_later_partition(self) -> bool:  # noqa: D102
+        return super().joins_by_later_partition or any(
+            join_target.has_partition_further_along for join_target in self.join_targets
         )
 
     @property

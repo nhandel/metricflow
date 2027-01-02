@@ -174,7 +174,7 @@ class EntityKeyTrieResolver:
 
                         if AttributeRecipeWriterWeightFunction.repeated_dunder_name_elements(
                             recipe=recipe_at_current_node, step=tail_node_step, other_step=edge_step
-                        ) or AttributeRecipeWriterWeightFunction.repeated_model_join(
+                        ) or AttributeRecipeWriterWeightFunction.is_unsupported_join(
                             recipe=recipe_at_current_node, step=tail_node_step, other_step=edge_step
                         ):
                             continue
@@ -195,7 +195,12 @@ class EntityKeyTrieResolver:
                             + (1 if tail_node_step.add_model_join else 0)
                             + (1 if edge_step.add_model_join else 0)
                         )
-                        if next_model_count > 1 and next_entity_link_count > (next_model_count - 1):
+                        # Before the start of the path, a model can still be missing.
+                        if (
+                            predecessor_node in source_nodes
+                            and next_model_count > 1
+                            and next_entity_link_count > (next_model_count - 1)
+                        ):
                             continue
 
                         recipe_at_predecessor = recipe_at_current_node.push_steps(

@@ -42,6 +42,11 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
   ignored
 - Join a semantic model to itself through an entity with a `role`, such as the `manager` of an `employee`. Use
   `manager__full_name` in queries, or `sales_rep__manager__full_name` from another table
+- Use tables that are three joins away, such as `order__customer__region__manager` for an event. Previously, the limit was two.
+  Names that have several join paths because of that need a decision as well, which the validation lists. It also asks for a
+  `role` if two tables that are now within reach have the same name for an entity. If the second table has a partition that
+  the metric's table doesn't have, and the fourth one has the same partition but no matching row, the values of the third
+  one are `NULL` as well
 - Filters with `EXISTS(order__tags WHERE tag_name = 'gift')`, for models that have many rows for each row of the metric's
   model. Each order still counts once. `EhatEngine.list_collections()` lists what can be used, and `related_name` of a
   foreign entity sets the name. See the README

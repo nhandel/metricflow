@@ -968,7 +968,7 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
                         new_instances += (new_instance,)
                         joined_columns.append(
                             (
-                                (join_description.validity_window is not None, join_description.partition_join_depth),
+                                (join_description.validity_window is not None, join_description.partition_match_count),
                                 select_column,
                             )
                         )

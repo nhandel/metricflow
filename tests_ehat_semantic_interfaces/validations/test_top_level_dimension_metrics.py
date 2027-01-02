@@ -273,14 +273,14 @@ _GROUP = "`customer__customer_group`"
         # Paths to the customer.
         (
             _define("rain"),
-            ["There is no path from `rain` to `customer` in 2 joins. Its semantic model is `weather`."],
+            ["There is no path from `rain` to `customer` in 3 joins. Its semantic model is `weather`."],
         ),
         (
             _define("net_revenue"),
             [
                 "`paid`, which `net_revenue` uses, has no default path to `customer`. These entities lead to it. In semantic "
                 "model `payments`: `account`, `order`, with `no_default_path_to` in `payments`. It needs one default path with "
-                "at most 2 joins. Set it with `default_path_to` in a semantic model, or with `default_paths` in the metric."
+                "at most 3 joins. Set it with `default_path_to` in a semantic model, or with `default_paths` in the metric."
             ],
         ),
     ),
@@ -349,11 +349,11 @@ semantic_model:
     - {_DEFAULT_AGENT}
 """
 )
-# A sale has the customer after the bill, or after the cart and the basket.
+# A sale has the customer after the bill, or after the cart, the basket and the box.
 _MODELS_WITH_LONG_DEFAULT = (
     _MODELS_WITH_PATHS.replace(_BUYER, "{name: cart, type: foreign, expr: cart_id, default_path_to: [customer]}")
     .replace(_AGENT, "{name: bill, type: foreign, expr: bill_id}")
-    .replace("[buyer, agent, customer]", "[cart, bill, basket, customer]")
+    .replace("[buyer, agent, customer]", "[cart, bill, basket, box, customer]")
 ) + "".join(
     f"""---
 semantic_model:
@@ -363,7 +363,7 @@ semantic_model:
     - {{name: {name}, type: primary, expr: {name}_id}}
     - {{name: {next_name}, type: foreign, expr: {next_name}_id}}
 """
-    for name, next_name in (("cart", "basket"), ("basket", "customer"), ("bill", "customer"))
+    for name, next_name in (("cart", "basket"), ("basket", "box"), ("box", "customer"), ("bill", "customer"))
 )
 
 
@@ -371,19 +371,26 @@ _BILL_AS_DEFAULT = (
     ("expr: cart_id, default_path_to: [customer]}", "expr: cart_id}"),
     ("expr: bill_id}\n---", "expr: bill_id, default_path_to: [customer]}\n---"),
 )
-# Both ways from a cart to the customer need a third join. The one through the bill has two.
+# Both ways from a cart to the customer need a fourth join. The one through the bill has two.
 _MODELS_WITH_LONG_CHOICE = (
     _MODELS_WITH_LONG_DEFAULT.replace(
         "    - {name: basket, type: foreign, expr: basket_id}\n",
         "    - {name: basket, type: foreign, expr: basket_id, default_path_to: [customer]}\n"
         "    - {name: parcel, type: foreign, expr: parcel_id}\n",
-    ).replace("[cart, bill, basket, customer]", "[cart, bill, basket, parcel, customer]")
+    ).replace("[cart, bill, basket, box, customer]", "[cart, bill, basket, parcel, box, crate, customer]")
     + """---
 semantic_model:
   name: parcels
   node_relation: {schema_name: shop, alias: parcels}
   entities:
     - {name: parcel, type: primary, expr: parcel_id}
+    - {name: crate, type: foreign, expr: crate_id}
+---
+semantic_model:
+  name: crates
+  node_relation: {schema_name: shop, alias: crates}
+  entities:
+    - {name: crate, type: primary, expr: crate_id}
     - {name: customer, type: foreign, expr: customer_id}
 """
 )
@@ -420,6 +427,13 @@ semantic_model:
   node_relation: {schema_name: shop, alias: areas}
   entities:
     - {name: area, type: primary, expr: area_id}
+    - {name: city, type: foreign, expr: city_id}
+---
+semantic_model:
+  name: cities
+  node_relation: {schema_name: shop, alias: cities}
+  entities:
+    - {name: city, type: primary, expr: city_id}
     - {name: customer, type: foreign, expr: customer_id}
 ---
 semantic_model:
@@ -458,7 +472,7 @@ semantic_model:
             "After `sale`: `agent`, `buyer` (default), with `no_default_path_to` in `sale_details`.",
             (("  primary_entity: sale_detail\n  no_default_path_to: [customer]\n", "  primary_entity: sale_detail\n"),),
         ),
-        # The default needs a third join. The other path has two.
+        # The default needs a fourth join. The other path has two.
         (
             _MODELS_WITH_LONG_DEFAULT,
             "refunds",
@@ -537,7 +551,7 @@ def test_missing_default(
     yaml = _MODELS + models_yaml + _simple_metric("total", model_name, default_paths) + _define("total")
     assert _find_messages(_build(yaml), ValidationIssueLevel.ERROR) == [
         "The dimension `customer_group` isn't valid. `total` has no default path to `customer`. These entities lead to it. "
-        f"{expected_places} It needs one default path with at most 2 joins. Set it with `default_path_to` in a semantic model, or "
+        f"{expected_places} It needs one default path with at most 3 joins. Set it with `default_path_to` in a semantic model, or "
         "with `default_paths` in the metric."
     ]
     for old, new in changes:

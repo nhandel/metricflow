@@ -10,7 +10,7 @@ from ehat_semantic_interfaces.type_enums import EntityType
 logger = logging.getLogger(__name__)
 
 # The number of semantic models that can be joined, one after the other, to get to an element.
-MAX_JOIN_HOPS = 2
+MAX_JOIN_HOPS = 3
 
 
 def is_valid_entity_join(

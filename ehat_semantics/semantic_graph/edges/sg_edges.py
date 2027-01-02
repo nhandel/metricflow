@@ -26,6 +26,8 @@ class JoinToModelEdge(SemanticGraphEdge):
     right_model_id: SemanticModelId
     # Whether the entity has a role in the model on the left side.
     joined_by_role: bool
+    # Whether the model on the right side has validity dimensions.
+    is_history: bool
 
     @staticmethod
     def create(  # noqa: D102
@@ -33,18 +35,20 @@ class JoinToModelEdge(SemanticGraphEdge):
         head_node: SemanticGraphNode,
         right_model_id: SemanticModelId,
         joined_by_role: bool,
+        is_history: bool,
     ) -> JoinToModelEdge:
         return JoinToModelEdge(
             tail_node=tail_node,
             head_node=head_node,
             right_model_id=right_model_id,
             joined_by_role=joined_by_role,
+            is_history=is_history,
         )
 
     @cached_property
     @override
     def comparison_key(self) -> ComparisonKey:
-        return (self.tail_node, self.head_node, self.right_model_id, self.joined_by_role)
+        return (self.tail_node, self.head_node, self.right_model_id, self.joined_by_role, self.is_history)
 
     @cached_property
     @override
@@ -54,13 +58,16 @@ class JoinToModelEdge(SemanticGraphEdge):
             head_node=self.head_node,
             right_model_id=self.right_model_id,
             joined_by_role=self.joined_by_role,
+            is_history=self.is_history,
         )
 
     @cached_property
     @override
     def recipe_step_to_append(self) -> AttributeRecipeStep:
         return AttributeRecipeStep(
-            add_model_join=self.right_model_id, set_joined_by_role=True if self.joined_by_role else None
+            add_model_join=self.right_model_id,
+            set_joined_by_role=True if self.joined_by_role else None,
+            set_joined_history=True if self.is_history else None,
         )
 
 

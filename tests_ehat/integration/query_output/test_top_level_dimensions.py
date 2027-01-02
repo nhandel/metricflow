@@ -173,7 +173,7 @@ semantic_model:
   defaults: {agg_time_dimension: returned_at}
   entities:
     - {name: return, type: primary, expr: return_id}
-    - {name: item, type: foreign, expr: item_id, default_path_to: [customer]}
+    - {name: item, type: foreign, expr: item_id, default_path_to: [customer, first_order]}
     - {name: order, type: foreign, expr: new_order_id}
   measures:
     - {name: returns, expr: "1", agg: sum, create_metric: true}
@@ -191,6 +191,19 @@ semantic_model:
     - {name: refunds, expr: "1", agg: sum, create_metric: true}
   dimensions:
     - {name: refunded_at, type: time, expr: "TIMESTAMP '2020-01-05'", type_params: {time_granularity: day}}
+---
+# This one has no table, as only the list of names is tested.
+semantic_model:
+  name: refund_notes
+  node_relation: {schema_name: $schema, alias: tl_refund_notes}
+  defaults: {agg_time_dimension: noted_at}
+  entities:
+    - {name: note, type: primary, expr: note_id}
+    - {name: refund, type: foreign, expr: refund_id}
+  measures:
+    - {name: refund_notes, expr: "1", agg: sum, create_metric: true}
+  dimensions:
+    - {name: noted_at, type: time, expr: "TIMESTAMP '2020-01-06'", type_params: {time_granularity: day}}
 ---
 semantic_model:
   name: shipments
@@ -616,6 +629,7 @@ def test_listed_names(engine: EhatEngine) -> None:
         (["returns"], "item__order__"),
         (["customers"], "first_order__"),
         (["refunds"], "return__item__order__"),
+        (["refund_notes"], "refund__return__item__order__"),
     ):
         names = {dimension.dunder_name: dimension for dimension in engine.list_dimensions(metric_names)}
         for dimension_name, input_names in (
@@ -625,8 +639,8 @@ def test_listed_names(engine: EhatEngine) -> None:
         ):
             name = prefix + dimension_name
             has_inputs = all(prefix + input_name in names for input_name in input_names)
-            # There can't be as many joins as from a refund to an order.
-            if has_inputs is (metric_names == ["refunds"]):
+            # There can't be as many joins as from a note of a refund to an order.
+            if has_inputs is (metric_names == ["refund_notes"]):
                 pytest.fail(f"The inputs of {name} are in {sorted(names)}")
             if (name in names) is not has_inputs:
                 pytest.fail(f"Expected {name} to be listed: {has_inputs}. These are listed: {sorted(names)}")

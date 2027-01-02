@@ -640,8 +640,8 @@ def test_listed_names(engine: EhatEngine) -> None:
         (["refunded"], "order__customer__customer_group", True),
         (["refunded"], "order__customer__region_group", True),
         (["notes"], "refund__order__customer__customer_group", True),
-        # There can't be as many joins as from a note to the region of a customer.
-        (["notes"], "refund__order__customer__region_group", False),
+        # This needs the region of the customer, which is the third join.
+        (["notes"], "refund__order__customer__region_group", True),
         (["revenue", "visits"], _GROUP, True),
         (["revenue", "visits"], "store__store_size", False),
         (["pay"], "manager__pay_group", True),

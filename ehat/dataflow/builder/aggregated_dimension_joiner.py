@@ -65,7 +65,7 @@ class AggregatedDimensionJoiner:
                 tuple(
                     spec
                     for spec in specs
-                    if len(spec.entity_links) == 2 and self._can_be_joined_on(node, spec.entity_links[0])
+                    if len(spec.entity_links) > 1 and self._can_be_joined_on(node, spec.entity_links[-2])
                 ),
             )
             for node in nodes
