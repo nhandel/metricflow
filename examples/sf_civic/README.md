@@ -49,7 +49,7 @@ Add `--check` to the second command to see whether the copy is current without c
 | `sources_manifest.yml` | Every source, its license, and the date ranges and suites you can build |
 | `dbt_project/models/semantic/` | Semantic models, metrics and saved queries |
 | `default_paths.yml` | Which joins a short name such as `supervisor_district` uses when there are several ways to get there |
-| `calculated_dimensions.yml` | Dimensions that are calculated from many rows, such as whether a permit ever failed an inspection |
+| `calculated_dimensions.yml` | Dimensions that are calculated from many rows, such as whether a permit ever failed an inspection, and metrics that only use some rows, such as the cost of the last permit |
 | `packs/` | Tables added after the original 20 |
 | `snapshots/` | Row counts and checksums used to check a download |
 | `metricflow_v2/` | Compiles the test cases with MetricFlow v2, to track where its results differ |

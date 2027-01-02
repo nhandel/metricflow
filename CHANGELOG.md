@@ -45,7 +45,9 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
   whether an order has a gift tag, its latest status, or the first order of a customer. Define them in the model with the
   rows, e.g. `measure: gift_tags, entity: order`. They work for everything with the key of an order. See the README
 - Measures with the `agg` `any`, `min_by` and `max_by` (with `order_by` in `agg_params`), and with a `where` that selects the
-  rows. These are for dimensions, and a metric that uses one is an error, also with `create_metric`
+  rows. Dimensions can use all of them, and metrics all except `any`. In a metric, `where` removes rows before anything else,
+  and `max_by` is the value in the last row of each group of the query, e.g. the last price of each month. A metric with its
+  own `agg` can use `min_by` and `max_by` too. See the README
 - A measure with `agg: count` and no `expr` counts the rows. A measure only needs a date if a metric uses it
 - A `percentile` of a measure that isn't a number, or one of 0 with another `agg`, is an error
 - Group by `EACH(order__tags.tag_name)` to get a metric for the orders with each tag. An order counts once for each of its

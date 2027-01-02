@@ -8,8 +8,8 @@ from ehat_semantic_interfaces.aggregated_dimensions import (
     find_aggregated_dimensions,
     find_foreign_entity,
     find_measure,
+    find_problem_with_row_key,
     find_reason_for_many_versions,
-    find_row_key,
 )
 from ehat_semantic_interfaces.protocols import Dimension, Measure, SemanticManifestT, SemanticModel
 from ehat_semantic_interfaces.references import MetricModelReference, SemanticModelElementReference
@@ -161,11 +161,9 @@ class AggregatedDimensionRule(SemanticManifestValidationRule[SemanticManifestT],
                 f"Measure `{measure.name}` has `agg: {agg.value}`, which isn't a time. Use `type: categorical`, or a measure "
                 "with `min`, `max`, `min_by` or `max_by`."
             )
-        if agg.uses_one_row and find_row_key(semantic_model) is None:
-            yield (
-                f"`{agg.value}` needs a primary or unique entity with a column in semantic model `{semantic_model.name}`, so "
-                "that it's always the same row if several have the same `order_by`."
-            )
+        row_key_problem = find_problem_with_row_key(agg, semantic_model)
+        if row_key_problem is not None:
+            yield row_key_problem
 
     @staticmethod
     def _find_settings_for_metrics(measure: Measure) -> Iterable[str]:

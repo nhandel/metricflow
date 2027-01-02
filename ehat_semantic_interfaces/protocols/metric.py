@@ -273,7 +273,7 @@ class MetricAggregationParams(Protocol):
     @property
     @abstractmethod
     def where(self) -> Optional[str]:
-        """The `where` of the measure that the metric uses. This isn't available for metrics yet, so it's an error."""
+        """The `where` of the measure that the metric uses. A metric with its own `agg` has a `filter` instead."""
         pass
 
 

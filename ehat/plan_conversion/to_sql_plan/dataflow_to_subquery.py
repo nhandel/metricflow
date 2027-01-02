@@ -141,8 +141,8 @@ from ehat.plan_conversion.spec_transforms import (
 from ehat.plan_conversion.sql_expression_safety import split_at_columns
 from ehat.plan_conversion.to_sql_plan.intermediate_metric_column_resolver import IntermediateMetricColumnResolver
 from ehat.plan_conversion.to_sql_plan.output_column_orderer import OutputColumnOrderer
-from ehat.plan_conversion.to_sql_plan.percentile_window import PercentileWindowSqlBuilder
 from ehat.plan_conversion.to_sql_plan.sql_join_builder import ColumnEqualityDescription, SqlPlanJoinBuilder
+from ehat.plan_conversion.to_sql_plan.window_before_aggregation import WindowBeforeAggregationSqlBuilder
 from ehat.protocols.sql_engine_features import SqlEngineFeatures
 from ehat.sql.column_alias_renamer import ColumnAliasRenamer
 from ehat.sql.sql_cte_node import SqlCteNode
@@ -1079,9 +1079,9 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
             group_bys=tuple(group_bys),
             where=where,
         )
-        if self._engine_features.has_percentile_for_group_by:
-            return select_node
-        return PercentileWindowSqlBuilder(select_node).build()
+        return WindowBeforeAggregationSqlBuilder(
+            select_node, has_percentile_for_group_by=self._engine_features.has_percentile_for_group_by
+        ).build()
 
     def visit_aggregate_simple_metric_inputs_node(self, node: AggregateSimpleMetricInputsNode) -> SqlDataSet:
         """Generates the query that realizes the behavior of `AggregateSimpleMetricInputsNode`.
@@ -1113,6 +1113,9 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
         aggregated_instance_set = aggregated_instance_set.transform(
             ChangeAssociatedColumns(self._column_association_resolver)
         )
+
+        # These are only for choosing a row, so they aren't a group or a part of the result.
+        aggregated_instance_set = replace(aggregated_instance_set, metadata_instances=())
 
         # Add fill null property to corresponding simple-metric input spec
         aggregated_instance_set = aggregated_instance_set.transform(
@@ -2092,6 +2095,7 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
             time_dimension_instances=tuple(output_time_dimension_instances),
             entity_instances=input_data_set.instance_set.entity_instances,
             metric_instances=input_data_set.instance_set.metric_instances,
+            metadata_instances=input_data_set.instance_set.metadata_instances,
         )
         output_instance_set = ChangeAssociatedColumns(self._column_association_resolver).transform(output_instance_set)
 

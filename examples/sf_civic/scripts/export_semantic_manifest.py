@@ -52,7 +52,7 @@ def add_calculated_dimensions(manifest: dict[str, Any], model_name_to_elements: 
     semantic_models = {semantic_model["name"]: semantic_model for semantic_model in manifest["semantic_models"]}
     for model_name, elements in model_name_to_elements.items():
         semantic_models[model_name]["measures"] += elements.get("measures", [])
-        semantic_models[model_name]["dimensions"] += elements["dimensions"]
+        semantic_models[model_name]["dimensions"] += elements.get("dimensions", [])
 
 
 def render(manifest: dict[str, Any]) -> str:

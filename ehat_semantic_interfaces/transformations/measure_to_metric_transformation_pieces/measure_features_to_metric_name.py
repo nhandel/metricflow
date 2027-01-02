@@ -15,10 +15,7 @@ from ehat_semantic_interfaces.implementations.semantic_manifest import (
     PydanticSemanticManifest,
 )
 from ehat_semantic_interfaces.transformations.convert_count import ConvertCountToSumRule
-from ehat_semantic_interfaces.type_enums import MetricType
-from ehat_semantic_interfaces.validations.shared_measure_and_metric_helpers import (
-    SharedMeasureAndMetricHelpers,
-)
+from ehat_semantic_interfaces.type_enums import AggregationType, MetricType
 
 
 class MeasureFeaturesToMetricNameMapper:
@@ -130,9 +127,11 @@ class MeasureFeaturesToMetricNameMapper:
             semantic_model_name=semantic_model_name,
         )
         if metric.type_params.metric_aggregation_params is not None:
-            # these values have already been set. But if metrics can't use the measure, creating the SQL has to fail, and not
-            # return a number without e.g. its `where`.
-            if any(SharedMeasureAndMetricHelpers.find_problems_for_metrics(measure.agg, measure.where)):
+            # these values have already been set, except for the `where`, which only the measure can have.
+            if measure.where is not None:
+                metric.type_params.metric_aggregation_params.where = measure.where
+            # Metrics can't use this measure, so creating the SQL has to fail, and not return a number.
+            if measure.agg is AggregationType.ANY:
                 metric.type_params.metric_aggregation_params = aggregation_params
             return
 

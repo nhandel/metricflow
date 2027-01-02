@@ -4,6 +4,7 @@ from typing import Iterable, List, Literal, Optional, Sequence, Union
 
 from typing_extensions import assert_never
 
+from ehat_semantic_interfaces.aggregated_dimensions import find_problem_with_row_key, find_reason_for_many_versions
 from ehat_semantic_interfaces.protocols import Metric
 from ehat_semantic_interfaces.protocols.measure import (
     Measure,
@@ -174,14 +175,24 @@ class SharedMeasureAndMetricHelpers:
         return tuple(input_measure.measure_reference for input_measure in input_measures if input_measure is not None)
 
     @staticmethod
-    def find_problems_for_metrics(agg: AggregationType, where: Optional[str]) -> Iterable[str]:
-        """Return what only dimensions support."""
+    def find_problems_for_metrics(
+        agg: AggregationType,
+        non_additive_dimension: Optional[NonAdditiveDimensionParameters],
+        semantic_model: SemanticModel,
+    ) -> Iterable[str]:
+        """Return why a metric can't aggregate the rows of the semantic model like this."""
         if agg is AggregationType.ANY:
             yield "`any` is true or false, and the value of a metric has to be a number."
-        if agg.uses_one_row:
-            yield f"`{agg.value}` isn't available for metrics yet, only for dimensions."
-        if where is not None:
-            yield "`where` isn't available for metrics yet, only for dimensions. Use a `filter` in the metric instead."
+        if not agg.uses_one_row:
+            return
+        if non_additive_dimension is not None:
+            yield f"`{agg.value}` can't have a `non_additive_dimension`, as it already chooses one row."
+        row_key_problem = find_problem_with_row_key(agg, semantic_model)
+        if row_key_problem is not None:
+            yield row_key_problem
+        reason = find_reason_for_many_versions(semantic_model)
+        if reason is not None:
+            yield f"`{agg.value}` can't choose a row, as semantic model `{semantic_model.name}` {reason}."
 
     @staticmethod
     def find_agg_time_dimension_name(semantic_model: SemanticModel, measure: Measure) -> Optional[str]:

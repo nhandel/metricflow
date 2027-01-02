@@ -50,6 +50,24 @@ _OPEN_CASE_HOURS = {
     },
     "filter": "{{ Dimension('case_311__status_description') }} = 'Open'",
 }
+_LAST_COST = {
+    "name": "last_cost",
+    "type": "simple",
+    "type_params": {
+        "expr": "effective_cost_usd",
+        "metric_aggregation_params": {
+            "semantic_model": "building_permits",
+            "agg": "max_by",
+            "agg_params": {"order_by": "filed_date"},
+            "agg_time_dimension": "filed_date",
+        },
+    },
+}
+
+
+def _cumulative_metric(input_name: str) -> Mapping[str, object]:
+    type_params = {"cumulative_type_params": {"metric": {"name": input_name}}}
+    return {"name": f"{input_name}_to_date", "type": "cumulative", "type_params": type_params}
 
 
 @pytest.mark.duckdb_only
@@ -103,3 +121,25 @@ def test_unknown_sum_in_filter(
         EhatQueryRequest.create(metric_names=("cases_311_opened",), where_constraints=where)
     ).result_df
     assert counted is not None and [row[0] for row in counted.rows] == [number_of_cases]
+
+
+def test_last_row_to_date(
+    ddl_sql_client: SqlClientWithDDLMethods, sf_civic_engine: EhatEngine, sf_civic_manifest: PydanticSemanticManifest
+) -> None:
+    """`last_cost` has its own `max_by`. Each day has the last permit until then, and the passed inspections until then."""
+    manifest = _copy_with_metrics(
+        sf_civic_manifest, _LAST_COST, *map(_cumulative_metric, ("last_cost", "passed_inspections"))
+    )
+    engine = EhatEngineTestFixture.from_parameters(ddl_sql_client, manifest).ehat_engine
+    days = ("2026-01-09", "2026-01-10", "2026-01-20", "2026-01-31", "2026-02-01")
+    day = "{{ TimeDimension('metric_time', 'day') }}"
+    request = EhatQueryRequest.create(
+        metric_names=("last_cost_to_date", "passed_inspections_to_date"),
+        group_by_names=("metric_time__day",),
+        where_constraints=(f"{day} IN ({', '.join(map(repr, days))})",),
+        order_by_names=("metric_time__day",),
+    )
+    table = engine.query(request).result_df
+    assert table is not None
+    values = [(str(time)[:10], float(str(cost)), passed) for time, cost, passed in table.rows]
+    assert values == list(zip(days, (1000, 200, 30, 30, 4), (None, None, 1, 2, 2)))

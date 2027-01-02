@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Optional, Sequence, Tuple
 
 from ehat_semantic_interfaces.protocols import Dimension, Entity, Measure, SemanticModel
-from ehat_semantic_interfaces.type_enums import EntityType
+from ehat_semantic_interfaces.type_enums import AggregationType, EntityType
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +69,16 @@ def find_row_key(semantic_model: SemanticModel) -> Optional[Entity]:
             if entity.type is entity_type:
                 return entity
     return None
+
+
+def find_problem_with_row_key(agg: AggregationType, semantic_model: SemanticModel) -> Optional[str]:
+    """Return what `min_by` or `max_by` needs from the semantic model, or None if it's there."""
+    if not agg.uses_one_row or find_row_key(semantic_model) is not None:
+        return None
+    return (
+        f"`{agg.value}` needs a primary or unique entity with a column in semantic model `{semantic_model.name}`, so that "
+        "it's always the same row if several have the same `order_by`."
+    )
 
 
 def find_reason_for_many_versions(semantic_model: SemanticModel) -> Optional[str]:
