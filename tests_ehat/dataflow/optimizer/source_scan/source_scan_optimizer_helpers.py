@@ -16,6 +16,7 @@ from ehat.dataflow.dataflow_plan_visitor import DataflowPlanNodeVisitor
 from ehat.dataflow.nodes.add_generated_uuid import AddGeneratedUuidColumnNode
 from ehat.dataflow.nodes.aggregate_simple_metric_inputs import AggregateSimpleMetricInputsNode
 from ehat.dataflow.nodes.alias_specs import AliasSpecsNode
+from ehat.dataflow.nodes.calculate_dimension import CalculateDimensionNode
 from ehat.dataflow.nodes.combine_aggregated_outputs import CombineAggregatedOutputsNode
 from ehat.dataflow.nodes.compute_conditional_simple_metrics import ComputeConditionalSimpleMetricsNode
 from ehat.dataflow.nodes.compute_metrics import ComputeMetricsNode
@@ -174,6 +175,9 @@ class _ReadSqlSourceNodeCounter(DataflowPlanNodeVisitor[int]):
         return self._sum_parents(node)
 
     def visit_join_aggregated_dimensions_node(self, node: JoinAggregatedDimensionsNode) -> int:  # noqa: D102
+        return self._sum_parents(node)
+
+    def visit_calculate_dimension_node(self, node: CalculateDimensionNode) -> int:  # noqa: D102
         return self._sum_parents(node)
 
     def visit_join_to_each_node(self, node: JoinToEachNode) -> int:  # noqa: D102

@@ -132,7 +132,8 @@ class MetricLookup:
 
     @cached_property
     def _join_path_lookup(self) -> JoinPathLookup:
-        return JoinPathLookup(self._manifest_object_lookup.semantic_models)
+        semantic_manifest = self._manifest_object_lookup.semantic_manifest
+        return JoinPathLookup(semantic_manifest.semantic_models, semantic_manifest.dimensions)
 
     def get_simple_metrics(self, metric_reference: MetricReference) -> Sequence[Metric]:
         """Return the simple metrics that the metric is built from, or the metric itself if it's one.

@@ -71,6 +71,7 @@ from ehat.dataflow.builder.builder_cache import (
 )
 from ehat.dataflow.builder.conversion import conversion_aggregation_recipes
 from ehat.dataflow.builder.custom_calendar import CustomOffsetProjection, build_period_offset, custom_mappings
+from ehat.dataflow.builder.dimension_calculator import DimensionCalculator
 from ehat.dataflow.builder.node_evaluator import (
     LinkableInstanceSatisfiabilityEvaluation,
     NodeEvaluatorForLinkableInstances,
@@ -88,6 +89,7 @@ from ehat.dataflow.dataflow_plan import (
 from ehat.dataflow.nodes.add_generated_uuid import AddGeneratedUuidColumnNode
 from ehat.dataflow.nodes.aggregate_simple_metric_inputs import AggregateSimpleMetricInputsNode
 from ehat.dataflow.nodes.alias_specs import AliasSpecsNode, SpecToAlias
+from ehat.dataflow.nodes.calculate_dimension import DimensionCalculation
 from ehat.dataflow.nodes.combine_aggregated_outputs import CombineAggregatedOutputsNode
 from ehat.dataflow.nodes.compute_metrics import ComputeMetricsNode
 from ehat.dataflow.nodes.constrain_time import ConstrainTimeRangeNode
@@ -179,6 +181,7 @@ class DataflowPlanBuilder:
         self._column_association_resolver = column_association_resolver
         self._node_data_set_resolver = node_output_resolver
         self._aggregated_dimension_joiner = AggregatedDimensionJoiner(semantic_manifest_lookup, node_output_resolver)
+        self._dimension_calculator = DimensionCalculator(semantic_manifest_lookup.top_level_dimension_lookup)
         self._source_node_builder = source_node_builder
         self._time_period_adjuster = DateutilTimePeriodAdjuster()
         self._cache = dataflow_plan_builder_cache or DataflowPlanBuilderCache()
@@ -603,6 +606,7 @@ class DataflowPlanBuilder:
             conversion_source = self._build_pre_aggregation_plan(
                 source_node=conversion_source,
                 join_targets=conversion_source_node_recipe.join_targets,
+                dimension_calculations=conversion_source_node_recipe.dimension_calculations,
                 specs_to_keep_for_aggregation=InstanceSpecSet.create_from_specs(
                     (
                         conversion_spec,
@@ -620,6 +624,7 @@ class DataflowPlanBuilder:
         unaggregated_base_input_metric_node = self._build_pre_aggregation_plan(
             source_node=base_source_node_recipe.source_node,
             join_targets=base_source_node_recipe.join_targets,
+            dimension_calculations=base_source_node_recipe.dimension_calculations,
             specs_to_keep_for_aggregation=group_specs_by_type(required_local_specs)
             .merge(base_required_linkable_specs.as_instance_spec_set)
             .dedupe(),
@@ -1069,17 +1074,24 @@ class DataflowPlanBuilder:
                 optimizations=option_set.optimizations,
             )
         )
-        aggregated_dimension_specs = self._aggregated_dimension_joiner.select_specs(
-            required_linkable_specs.replace_custom_granularity_with_base_granularity()
-        )
-        if not dataflow_recipe:
-            if aggregated_dimension_specs:
-                raise self._aggregated_dimension_joiner.create_no_join_error(aggregated_dimension_specs)
+        linkable_specs = required_linkable_specs.replace_custom_granularity_with_base_granularity()
+        join_targets = dataflow_recipe.join_targets if dataflow_recipe else ()
+        # Values that are valid for a period are joined on the date of a metric.
+        if not dataflow_recipe or any(join_target.validity_window for join_target in join_targets):
+            dimension_specs_of_entities = (
+                *self._aggregated_dimension_joiner.select_specs(linkable_specs),
+                *(
+                    calculation.output_spec
+                    for calculation in self._dimension_calculator.create_calculations(linkable_specs)
+                ),
+            )
+            if dimension_specs_of_entities:
+                raise self._aggregated_dimension_joiner.create_no_join_error(dimension_specs_of_entities)
             raise UnableToSatisfyQueryError(f"Unable to join all items in request: {required_linkable_specs}")
 
         output_node = self._build_pre_aggregation_plan(
             source_node=dataflow_recipe.source_node,
-            join_targets=dataflow_recipe.join_targets,
+            join_targets=join_targets,
             specs_to_keep_for_aggregation=InstanceSpecSet.create_from_specs(
                 group_by_item_specs_without_aliases.as_tuple
             ),
@@ -1087,7 +1099,14 @@ class DataflowPlanBuilder:
             where_filter_specs=query_level_filter_specs,
             time_range_constraint=query_spec.time_range_constraint,
             distinct=query_spec.apply_group_by,
-            aggregated_dimension_joins=self._aggregated_dimension_joiner.create_joins(aggregated_dimension_specs),
+            aggregated_dimension_joins=self._aggregated_dimension_joiner.create_joins(
+                self._aggregated_dimension_joiner.select_specs(
+                    self._dimension_calculator.replace_with_inputs(
+                        linkable_specs, dataflow_recipe.dimension_calculations
+                    )
+                )
+            ),
+            dimension_calculations=dataflow_recipe.dimension_calculations,
         )
 
         if query_spec.min_max_only:
@@ -1233,11 +1252,34 @@ class DataflowPlanBuilder:
         result = self._cache.get_find_source_node_recipe_result(find_source_node_recipe_input)
         if result is not None:
             return result.source_node_recipe
-        source_node_recipe = self._find_source_node_recipe_with_full_names(find_source_node_recipe_input)
+        source_node_recipe = self._find_source_node_recipe_with_calculations(find_source_node_recipe_input)
         self._cache.set_find_source_node_recipe_result(
             find_source_node_recipe_input, FindSourceNodeRecipeResult(source_node_recipe)
         )
         return source_node_recipe
+
+    def _find_source_node_recipe_with_calculations(
+        self, find_source_node_recipe_input: FindSourceNodeRecipeInput
+    ) -> Optional[SourceNodeRecipe]:
+        """Find the joins for the inputs of top-level dimensions, e.g. `order__is_gift` for `order__order_kind`."""
+        linkable_spec_set = find_source_node_recipe_input.linkable_spec_set
+        calculations = self._dimension_calculator.create_calculations(linkable_spec_set)
+        if not calculations:
+            return self._find_source_node_recipe_with_full_names(find_source_node_recipe_input)
+        recipe = self._find_source_node_recipe_with_full_names(
+            replace(
+                find_source_node_recipe_input,
+                linkable_spec_set=self._dimension_calculator.replace_with_inputs(linkable_spec_set, calculations),
+                dimension_calculations=calculations,
+                specs_without_rows=tuple(
+                    spec
+                    for calculation in calculations
+                    for spec in calculation.input_specs
+                    if spec not in linkable_spec_set.dimension_specs
+                ),
+            )
+        )
+        return replace(recipe, dimension_calculations=calculations) if recipe is not None else None
 
     def _find_source_node_recipe_with_full_names(
         self, find_source_node_recipe_input: FindSourceNodeRecipeInput
@@ -1358,23 +1400,39 @@ class DataflowPlanBuilder:
             default_join_type = SqlJoinType.LEFT_OUTER
         else:
             source_nodes: Sequence[DataflowPlanNode] = self._source_node_set.source_nodes_for_group_by_item_queries
-            if aggregated_dimension_specs:
+            calculations = find_source_node_recipe_input.dimension_calculations
+            # These don't belong to a table, so the query has to know which table has the entities to list.
+            # An error is about the first one, and only the calculated ones are sure to be in the query.
+            dimension_specs_of_entities = (
+                *(calculation.output_spec for calculation in calculations),
+                *aggregated_dimension_specs,
+            )
+            if dimension_specs_of_entities:
                 source_nodes, marker_specs = self._aggregated_dimension_joiner.add_row_markers(
-                    source_nodes, aggregated_dimension_specs
+                    source_nodes, dimension_specs_of_entities
                 )
+                calculation_keys = {calculation.key_spec for calculation in calculations}
                 other_specs = (
-                    spec for spec in linkable_specs_to_satisfy.as_tuple if spec not in aggregated_dimension_specs
+                    spec
+                    for spec in linkable_specs_to_satisfy.as_tuple
+                    if spec not in aggregated_dimension_specs and spec not in calculation_keys
                 )
                 linkable_specs_to_satisfy = LinkableSpecSet.create_from_specs((*other_specs, *marker_specs))
             candidate_nodes_for_right_side_of_join += list(source_nodes)
             candidate_nodes_for_left_side_of_join += list(
                 self._select_source_nodes_with_linkable_specs(
-                    linkable_specs=linkable_specs_to_satisfy,
+                    linkable_specs=LinkableSpecSet.create_from_specs(
+                        spec
+                        for spec in linkable_specs_to_satisfy.as_tuple
+                        if spec not in find_source_node_recipe_input.specs_without_rows
+                    ),
                     source_nodes=source_nodes,
                 )
             )
             # These are needed for the lookup of the values. They aren't a reason to start with a table that has nothing else.
-            key_specs = (EntitySpec.create_from_reference(spec.entity_links[-1]) for spec in aggregated_dimension_specs)
+            key_specs = (
+                EntitySpec.create_from_reference(spec.entity_links[-1]) for spec in dimension_specs_of_entities
+            )
             linkable_specs_to_satisfy = LinkableSpecSet.create_from_specs(
                 dict.fromkeys((*linkable_specs_to_satisfy.as_tuple, *key_specs))
             )
@@ -1496,6 +1554,7 @@ class DataflowPlanBuilder:
             node_data_set_resolver=self._node_data_set_resolver,
             time_spine_metric_time_nodes=self._source_node_set.time_spine_metric_time_nodes_tuple,
             aggregated_dimension_specs=aggregated_dimension_specs,
+            specs_without_rows=find_source_node_recipe_input.specs_without_rows,
         )
 
         # Dict from the node that contains the source node to the evaluation results.
@@ -2592,6 +2651,8 @@ class DataflowPlanBuilder:
         # Historical dimensions are valid on the fact date. Resolve them before
         # replacing it with a cumulative window date or an offset date.
         join_targets: Sequence[JoinDescription] = source_node_recipe.join_targets
+        # These are always added together with the joins, as the joins can have their inputs.
+        dimension_calculations = source_node_recipe.dimension_calculations
         # The dates that become balance dates when transactions are expanded to the dates that they count towards.
         balance_date_specs = base_required_agg_time_dimension_specs
         has_validity_window = any(join_target.validity_window is not None for join_target in join_targets)
@@ -2620,13 +2681,16 @@ class DataflowPlanBuilder:
                 balance_specs = self._replace_joined_specs_with_join_keys(
                     source_node=unaggregated_simple_metric_input_node,
                     join_targets=join_targets,
-                    linkable_specs=balance_specs,
+                    linkable_specs=self._dimension_calculator.replace_with_inputs(
+                        balance_specs, dimension_calculations
+                    ),
                 )
 
             # Evaluate input filters on the transaction date and keep mixed predicates intact.
             unaggregated_simple_metric_input_node = self._build_pre_aggregation_plan(
                 source_node=unaggregated_simple_metric_input_node,
                 join_targets=join_targets,
+                dimension_calculations=dimension_calculations,
                 custom_granularity_specs=input_filter_linkables.time_dimension_specs_with_custom_grain,
                 where_filter_specs=cumulative_input_filters,
                 specs_to_keep_for_aggregation=balance_specs.as_instance_spec_set.merge(
@@ -2635,7 +2699,8 @@ class DataflowPlanBuilder:
             )
             if not join_after_expansion:
                 join_targets = ()
-        elif join_targets and (
+                dimension_calculations = ()
+        elif (join_targets or dimension_calculations) and (
             source_calendars
             or input_offsets
             or (
@@ -2643,10 +2708,11 @@ class DataflowPlanBuilder:
                 and not before_aggregation_time_spine_join_description.custom_offset_window
             )
         ):
-            unaggregated_simple_metric_input_node = JoinOnEntitiesNode.create(
-                left_node=unaggregated_simple_metric_input_node, join_targets=join_targets
+            unaggregated_simple_metric_input_node = self._add_joined_dimensions(
+                unaggregated_simple_metric_input_node, join_targets, dimension_calculations
             )
             join_targets = ()
+            dimension_calculations = ()
 
         for spec in source_calendars:
             unaggregated_simple_metric_input_node = JoinToCustomGranularityNode.create(
@@ -2716,6 +2782,7 @@ class DataflowPlanBuilder:
         unaggregated_simple_metric_input_node = self._build_pre_aggregation_plan(
             source_node=unaggregated_simple_metric_input_node,
             join_targets=join_targets,
+            dimension_calculations=dimension_calculations,
             custom_granularity_specs=custom_granularity_specs_to_join,
             where_filter_specs=tuple(
                 filter_spec for filter_spec in pre_aggregation_filters if filter_spec not in filter_specs_after_snapshot
@@ -2774,8 +2841,10 @@ class DataflowPlanBuilder:
                     grouped_specs=queried_linkable_specs.as_tuple,
                     has_date_filter=bool(after_aggregation_time_spine_join_description.time_spine_filter_specs),
                 )
-                if spine_filter and join_targets:
-                    dimension_source = JoinOnEntitiesNode.create(left_node=dimension_source, join_targets=join_targets)
+                if spine_filter:
+                    dimension_source = self._add_joined_dimensions(
+                        dimension_source, join_targets, dimension_calculations
+                    )
             output_node = self._build_time_spine_join_node_for_after_aggregation(
                 join_description=after_aggregation_time_spine_join_description,
                 dimension_source=dimension_source,
@@ -2836,6 +2905,16 @@ class DataflowPlanBuilder:
             tuple(spec for spec in linkable_specs.as_tuple if spec in source_specs) + tuple(join_key_specs)
         ).dedupe()
 
+    def _add_joined_dimensions(
+        self,
+        node: DataflowPlanNode,
+        join_targets: Sequence[JoinDescription],
+        dimension_calculations: Sequence[DimensionCalculation],
+    ) -> DataflowPlanNode:
+        if join_targets:
+            node = JoinOnEntitiesNode.create(left_node=node, join_targets=join_targets)
+        return self._dimension_calculator.add_dimensions(node, dimension_calculations)
+
     def _build_pre_aggregation_plan(
         self,
         source_node: DataflowPlanNode,
@@ -2852,6 +2931,7 @@ class DataflowPlanBuilder:
         distinct: bool = False,
         each_group_bys: Sequence[EachGroupBy] = (),
         aggregated_dimension_joins: Sequence[AggregatedDimensionJoin] = (),
+        dimension_calculations: Sequence[DimensionCalculation] = (),
     ) -> DataflowPlanNode:
         """Adds standard pre-aggegation steps after building source node and before aggregation.
 
@@ -2859,7 +2939,8 @@ class DataflowPlanBuilder:
         `filter_specs_after_closing` run on those rows, so they can't change which time is the latest.
         For a metric with a non-additive dimension, `filter_specs_after_snapshot` run on the selected snapshot rows.
         The groups of `each_group_bys` are joined at the end, as this repeats rows.
-        `aggregated_dimension_joins` are for the IDs that the rows have after the joins with `join_targets`.
+        `aggregated_dimension_joins` are for the IDs that the rows have after the joins with `join_targets`, and
+        `dimension_calculations` can use everything that is joined.
         """
         output_node = source_node
         non_additive_dimension_spec = spec_properties.non_additive_dimension_spec if spec_properties else None
@@ -2869,6 +2950,8 @@ class DataflowPlanBuilder:
 
         if aggregated_dimension_joins:
             output_node = JoinAggregatedDimensionsNode.create(output_node, aggregated_dimension_joins)
+
+        output_node = self._dimension_calculator.add_dimensions(output_node, dimension_calculations)
 
         for custom_granularity_spec in custom_granularity_specs:
             output_node = JoinToCustomGranularityNode.create(

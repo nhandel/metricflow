@@ -188,6 +188,7 @@ semantic_model:
       type_params: {time_granularity: day}
       measure: first_ordered
       entity: customer
+    - {name: status, type: categorical}
 ```
 
 Then `order__is_gift`, `order__latest_status` and `customer__first_order_at__month` work like any other field, in a group-by and in
@@ -235,6 +236,50 @@ Not available: models with validity windows or partitions, fields of other model
 dimension as their date. `EXISTS(order__tags ...)` is only for filters, and can't be in an `expr`. `sum_boolean`,
 `non_additive_dimension`, `use_discrete_percentile` and `use_approximate_percentile` aren't available in a measure that a
 dimension uses. Instead of `sum_boolean`, use `count` with `where`.
+
+### Calculate a dimension from other dimensions
+
+SQL on the columns of a table goes in the model of that table. SQL on dimensions goes top-level, like a metric:
+
+```yaml
+dimension:
+  name: order_kind
+  entity: order
+  type: categorical
+  dimensions: [is_gift, status]
+  expr: "CASE WHEN is_gift THEN 'gift' ELSE status END"
+---
+dimension:
+  name: tag_count_group
+  entity: order
+  type: categorical
+  dimensions: [number_of_tags]
+  expr: "CASE WHEN number_of_tags = 0 THEN '0' WHEN number_of_tags <= 2 THEN '1-2' ELSE '3+' END"
+```
+
+Here, `status` is a dimension in the model of the orders, and `is_gift` and `number_of_tags` are calculated from the tags. A
+column has to be a dimension before `expr` can use it. Then `order__order_kind` works like any other field, also as
+`item__order__order_kind`, for a role such as `first_order__order_kind`, and in the filter of a metric.
+
+- `dimensions` lists the names that `expr` uses. They're categorical dimensions of the same entity, from any semantic model, and
+  each of them has one definition. A name can't be an input if a warehouse reads it as something else, such as `true` and
+  `user`, or if it always needs quotes, such as `group`. A word that only some warehouses reserve is allowed, and can fail on
+  those, such as `type` on Redshift.
+- An input with values that are valid for a period needs a metric in the query, as its date says which value to use.
+- `expr` can use functions that return one value for one row, also with the unit of a date, such as `DATE_TRUNC(signup, MONTH)`
+  on BigQuery. Aggregations, window functions, functions that return many rows such as `unnest`, and `COLUMNS` and `IDENTIFIER`
+  are errors when the manifest is checked. So are subqueries, a table in front of a name, and a name that isn't listed, unless
+  it can be the unit of a date. The check only sees what the SQL parser sees, so the warehouse can still refuse an `expr`.
+- The name has to be new for the entity. It can't be the name of another entity or a role either, as `order__customer` can
+  already be the key of the customer.
+- In a row without an order, the value is NULL. An order without tags has the `tag_count_group` `'0'`. An item with an order that
+  isn't in `orders` still gets a calculated value, where `status` is NULL.
+- As in the section above, a query without a metric lists the orders of the model where `order` is the primary entity. The
+  tables of the inputs don't add any. For a role such as `first_order__order_kind`, such a query only works if all inputs have a
+  `measure`.
+
+Not available yet: times, metrics, other top-level dimensions and dimensions of other entities in `dimensions`, `type: time`, and
+the use of such a dimension inside of `EXISTS` or `EACH`.
 
 ### One row for each tag
 
