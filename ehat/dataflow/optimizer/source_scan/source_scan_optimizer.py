@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Set
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence
 
@@ -116,7 +117,13 @@ class SourceScanOptimizer(
     parents.
     """
 
-    def __init__(self) -> None:  # noqa: D107
+    def __init__(self, metric_names_to_keep_apart: Set[str] = frozenset()) -> None:
+        """Initializer.
+
+        Args:
+            metric_names_to_keep_apart: See `ComputeMetricsBranchCombiner`.
+        """
+        self._metric_names_to_keep_apart = metric_names_to_keep_apart
         self._node_to_result: Dict[DataflowPlanNode, OptimizeBranchResult] = {}
         self._branch_combiner_cache: ResultCache[
             tuple[DataflowPlanNode, DataflowPlanNode], ComputeMetricsBranchCombinerResult
@@ -228,7 +235,9 @@ class SourceScanOptimizer(
             # Try combining only if we haven't combined before.
             if not combined:
                 combiner = ComputeMetricsBranchCombiner(
-                    left_branch_node=left_branch, branch_combiner_cache=self._branch_combiner_cache
+                    left_branch_node=left_branch,
+                    branch_combiner_cache=self._branch_combiner_cache,
+                    metric_names_to_keep_apart=self._metric_names_to_keep_apart,
                 )
                 combiner_result: ComputeMetricsBranchCombinerResult = right_branch.accept(combiner)
                 if combiner_result.combined_branch is not None:

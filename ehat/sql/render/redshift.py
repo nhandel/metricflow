@@ -72,6 +72,9 @@ class RedshiftSqlExpressionRenderer(DefaultSqlExpressionRenderer):
 
         if node.percentile_args.function_type is SqlPercentileFunctionType.CONTINUOUS:
             function_str = "PERCENTILE_CONT"
+            # This returns a DECIMAL for a DECIMAL or a whole number. Its scale isn't documented, and with 38 digits, the
+            # documentation warns of inaccurate results.
+            arg_rendered = self._render_as_double(node.order_by_arg)
         elif node.percentile_args.function_type is SqlPercentileFunctionType.DISCRETE:
             raise UnsupportedEngineFeatureError(
                 "Discrete percentile aggregate not supported for Redshift. Use "

@@ -510,6 +510,7 @@ class EhatEngine(AbstractEhatEngine):
             node_output_resolver=node_output_resolver,
             source_node_builder=source_node_builder,
             dataflow_plan_builder_cache=self._dataflow_plan_builder_cache,
+            engine_features=self._sql_client.sql_engine_type.features,
         )
         self._to_sql_plan_converter = DataflowToSqlPlanConverter(
             column_association_resolver=self._column_association_resolver,

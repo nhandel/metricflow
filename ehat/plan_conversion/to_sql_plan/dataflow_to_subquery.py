@@ -141,11 +141,13 @@ from ehat.plan_conversion.spec_transforms import (
 from ehat.plan_conversion.sql_expression_safety import split_at_columns
 from ehat.plan_conversion.to_sql_plan.intermediate_metric_column_resolver import IntermediateMetricColumnResolver
 from ehat.plan_conversion.to_sql_plan.output_column_orderer import OutputColumnOrderer
+from ehat.plan_conversion.to_sql_plan.percentile_window import PercentileWindowSqlBuilder
 from ehat.plan_conversion.to_sql_plan.sql_join_builder import ColumnEqualityDescription, SqlPlanJoinBuilder
 from ehat.protocols.sql_engine_features import SqlEngineFeatures
 from ehat.sql.column_alias_renamer import ColumnAliasRenamer
 from ehat.sql.sql_cte_node import SqlCteNode
 from ehat.sql.sql_plan import (
+    SqlPlanNode,
     SqlSelectColumn,
 )
 from ehat.sql.sql_select_node import SqlJoinDescription, SqlOrderByDescription, SqlSelectStatementNode
@@ -944,6 +946,9 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
                             select_column = self._fill_any_dimension_without_row(select_column)
                         if original_instance.spec in group_by_metric_specs:
                             (left_entity_column,) = from_data_set.column_associations_for_entity(join_on_entity)
+                            (right_entity_column,) = right_data_set.column_associations_for_entity(
+                                join_description.join_node_entity or join_on_entity
+                            )
                             select_column = replace(
                                 select_column,
                                 expr=self._fill_metric_without_rows(
@@ -951,6 +956,9 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
                                     metric_reference=MetricReference(original_instance.spec.element_name),
                                     entity_expr=SqlColumnReferenceExpression.from_column_reference(
                                         table_alias=from_data_set_alias, column_name=left_entity_column.column_name
+                                    ),
+                                    joined_entity_expr=SqlColumnReferenceExpression.from_column_reference(
+                                        table_alias=right_data_set_alias, column_name=right_entity_column.column_name
                                     ),
                                 ),
                             )
@@ -1011,25 +1019,32 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
         )
 
     def _fill_metric_without_rows(
-        self, metric_expr: SqlExpressionNode, metric_reference: MetricReference, entity_expr: SqlExpressionNode
+        self,
+        metric_expr: SqlExpressionNode,
+        metric_reference: MetricReference,
+        entity_expr: SqlExpressionNode,
+        joined_entity_expr: SqlExpressionNode,
     ) -> SqlExpressionNode:
         """Return the metric's value for an entity, including for an entity that the metric has no rows for.
 
         e.g. the number of tags is 0 for an order without tags. It's still NULL in a row without an order, as the metric
-        isn't about any entity then.
+        isn't about any entity then. A sum of only NULL values is NULL, so this checks if the join found a row.
         """
         value_without_rows = self._metric_lookup.get_value_without_rows(metric_reference)
         if value_without_rows is None:
             return metric_expr
+        when_to_then_exprs: Dict[SqlExpressionNode, SqlExpressionNode] = {
+            SqlIsNullExpression.create(entity_expr): SqlNullExpression.create()
+        }
+        value_expr = SqlIntegerExpression.create(value_without_rows)
+        if self._metric_lookup.get_metric(metric_reference).type is MetricType.CONVERSION:
+            # The join also finds a row for an entity that only has base events, e.g. visits without a purchase.
+            fill_expr = SqlCaseExpression.create(when_to_then_exprs, else_expr=value_expr)
+        else:
+            when_to_then_exprs[SqlIsNullExpression.create(joined_entity_expr)] = value_expr
+            fill_expr = SqlCaseExpression.create(when_to_then_exprs)
         return SqlAggregateFunctionExpression.create(
-            sql_function=SqlFunction.COALESCE,
-            sql_function_args=[
-                metric_expr,
-                SqlCaseExpression.create(
-                    when_to_then_exprs={SqlIsNullExpression.create(entity_expr): SqlNullExpression.create()},
-                    else_expr=SqlIntegerExpression.create(value_without_rows),
-                ),
-            ],
+            sql_function=SqlFunction.COALESCE, sql_function_args=[metric_expr, fill_expr]
         )
 
     @staticmethod
@@ -1045,6 +1060,28 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
                 for column, equal_columns in column_to_equal_columns.items()
             }
         )
+
+    def _create_select_with_aggregates(
+        self,
+        description: str,
+        select_columns: Sequence[SqlSelectColumn],
+        from_source: SqlPlanNode,
+        from_source_alias: str,
+        group_bys: Sequence[SqlSelectColumn],
+        where: Optional[SqlExpressionNode] = None,
+    ) -> SqlSelectStatementNode:
+        """Create a SELECT that aggregates the inputs of metrics, in a way that the engine can run."""
+        select_node = SqlSelectStatementNode.create(
+            description=description,
+            select_columns=select_columns,
+            from_source=from_source,
+            from_source_alias=from_source_alias,
+            group_bys=tuple(group_bys),
+            where=where,
+        )
+        if self._engine_features.has_percentile_for_group_by:
+            return select_node
+        return PercentileWindowSqlBuilder(select_node).build()
 
     def visit_aggregate_simple_metric_inputs_node(self, node: AggregateSimpleMetricInputsNode) -> SqlDataSet:
         """Generates the query that realizes the behavior of `AggregateSimpleMetricInputsNode`.
@@ -1097,7 +1134,7 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
 
         return SqlDataSet(
             instance_set=aggregated_instance_set,
-            sql_select_node=SqlSelectStatementNode.create(
+            sql_select_node=self._create_select_with_aggregates(
                 description=node.description,
                 # This will generate expressions with the appropriate aggregation functions e.g. SUM()
                 select_columns=create_columns_result.select_column_set.columns_in_default_order,
@@ -1553,7 +1590,7 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
 
         return SqlDataSet(
             instance_set=output_instance_set,
-            sql_select_node=SqlSelectStatementNode.create(
+            sql_select_node=self._create_select_with_aggregates(
                 description=node.description,
                 select_columns=combined_select_column_set.columns_in_default_order,
                 from_source=renamed_outer.from_source,
