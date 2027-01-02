@@ -145,7 +145,7 @@ metrics:
     measure: bart_weekend_station_exits_sum
 - name: bart_am_peak_station_exits
   label: BART AM-Peak Station Exits
-  description: Exits Monday-Friday in hours 7-9.
+  description: "Riders leaving a BART station in the weekday morning rush hour: trips ending Monday to Friday from 7:00 to 9:59."
   type: simple
   type_params:
     measure: bart_am_peak_station_exits_sum
@@ -157,7 +157,7 @@ metrics:
     measure: bart_pm_peak_station_entries_sum
 - name: bart_am_peak_exit_share
   label: BART AM-Peak Share of Exits
-  description: AM-peak exits divided by all exits.
+  description: "Of the riders who left a BART station, the share who got there in the weekday morning rush hour: trips ending Monday to Friday from 7:00 to 9:59. A high share marks a station people commute to, such as one in the business district. Counts every trip that ends at a station, wherever it began."
   type: ratio
   type_params:
     numerator: bart_am_peak_station_exits
@@ -196,7 +196,7 @@ metrics:
     measure: bart_station_hour_exits_p95
 - name: bart_station_exits_trailing_7d
   label: BART Station Exits, Trailing 7 Days
-  description: Exits over the 7 days ending on the date. The first 6 days of the loaded window, and up to 6 days after it, cover fewer than 7 days of data.
+  description: "Riders leaving BART stations in the 7 days that end on each date. The loaded data starts on July 1, 2026 in the usual build, so the first 6 days cover fewer than 7, as do up to 6 days after it ends."
   type: cumulative
   type_params:
     measure: bart_station_exits_sum
@@ -218,9 +218,7 @@ metrics:
         - metric_time__sf_fiscal_year
 - name: bart_station_exits_mtd
   label: BART Station Exits, Month to Date
-  description: Exits from the first of the month to the date. NULL on a date without exits, which includes every date after
-    the loaded window. When the window starts after the first of a month (a custom window), that month counts from the
-    window start and is not a full month to date.
+  description: "Riders leaving BART stations from the first of the month to each date. Empty on a date without exits. The loaded data starts on July 1, 2026 in the usual build; a build that starts mid-month counts that month from its start."
   type: derived
   type_params:
     expr: case when exits_on_date is not null then bart_station_exits_mtd_running end

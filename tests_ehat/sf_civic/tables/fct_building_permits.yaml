@@ -22,6 +22,8 @@ table_snapshot:
       type: INT
     - name: is_issued_within_30d
       type: INT
+    - name: days_to_issue
+      type: INT
     - name: effective_cost_usd
       type: FLOAT
     - name: permit_status
@@ -31,8 +33,8 @@ table_snapshot:
     - name: proposed_use
       type: STRING
   rows:
-    - ["permit_0", "0001-001", "2025-12-20", "2026-01-10", "2025-12-20", "geo_castro", "tenant_central", "DBI", "1", "1", "1000.0", "issued", "alterations", "apartments"]
-    - ["permit_1", "0001-001", "2026-01-10", "2026-01-20", "2026-01-10", "geo_mission", "tenant_south", "DBI", "1", "1", "200.0", "issued", "alterations", "apartments"]
-    - ["permit_2", "0001-001", "2026-01-15", "2026-03-01", "2026-01-15", "geo_mission", "tenant_south", "DBI", "1", "0", "30.0", "issued", "alterations", "apartments"]
-    - ["permit_3", "0001-001", "2026-02-01", null, "2026-02-01", "geo_castro", "tenant_central", "DBI", "0", "0", "4.0", "filed", "alterations", "apartments"]
-    - ["permit_4", "0001-001", "2026-02-10", "2026-02-10", "2026-02-10", null, "tenant_south", "DBI", "1", "1", "0.5", "issued", "alterations", "apartments"]
+    - ["permit_0", "0001-001", "2025-12-20", "2026-01-10", "2025-12-20", "geo_castro", "tenant_central", "DBI", "1", "1", "21", "1000.0", "issued", "alterations", "apartments"]
+    - ["permit_1", "0001-001", "2026-01-10", "2026-01-20", "2026-01-10", "geo_mission", "tenant_south", "DBI", "1", "1", "10", "200.0", "issued", "alterations", "apartments"]
+    - ["permit_2", "0001-001", "2026-01-15", "2026-03-01", "2026-01-15", "geo_mission", "tenant_south", "DBI", "1", "0", "45", "30.0", "issued", "alterations", "apartments"]
+    - ["permit_3", "0001-001", "2026-02-01", null, "2026-02-01", "geo_castro", "tenant_central", "DBI", "0", "0", null, "4.0", "filed", "alterations", "apartments"]
+    - ["permit_4", "0001-001", "2026-02-10", "2026-02-10", "2026-02-10", null, "tenant_south", "DBI", "1", "1", "0", "0.5", "issued", "alterations", "apartments"]

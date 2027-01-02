@@ -44,14 +44,14 @@ metrics:
 
   - name: cases_311_opened
     label: "311 Cases Opened"
-    description: "Count of SF 311 service requests opened."
+    description: "311 service requests, counted on the day they were opened. Includes every request type, agency and channel. Sample: the usual build loads only cases opened in the first 8 minutes of each hour, so this isn't the city's total. Shares and averages are fine."
     type: simple
     type_params:
       measure: cases_311_opened_count
 
   - name: mobile_311_share
     label: "Mobile Share of 311 Requests"
-    description: "Requests submitted through the mobile app as a share of all requests opened, including those with no recorded channel."
+    description: "Requests submitted through the mobile app as a share of all requests opened, including those with no recorded channel. From a sample: the usual build loads only cases opened in the first 8 minutes of each hour. A share, average or percentile of it is still fine."
     type: derived
     type_params:
       expr: 1.0 * coalesce(mobile_openings, 0) / nullif(cases_311_opened, 0)
@@ -67,7 +67,7 @@ metrics:
 
   - name: average_daily_311_backlog
     label: "Average Daily Open 311 Cases"
-    description: "Average of daily end-of-day backlog counts in the sampled 311 cohort, including days with zero open cases."
+    description: "The number of open 311 cases at the end of a day, averaged over the days of the period, including days with none. See ending_open_311_backlog for what counts as open. Sample: the usual build loads only cases opened in the first 8 minutes of each hour, so this isn't the city's total. Shares and averages are fine."
     type: cumulative
     type_params:
       measure: daily_311_backlog_count
@@ -90,21 +90,21 @@ metrics:
 
   - name: cases_311_closed
     label: "311 Cases Closed"
-    description: "Count of SF 311 service requests closed."
+    description: "Of the 311 cases opened in a period, how many were closed by the day of the download. It goes by the day a case was opened, not the day it was closed. Sample: the usual build loads only cases opened in the first 8 minutes of each hour, so this isn't the city's total. Shares and averages are fine."
     type: simple
     type_params:
       measure: cases_311_closed_count
 
   - name: cases_311_resolution_seconds_total
     label: "311 Total Resolution Seconds"
-    description: "Elapsed time across completed requests with valid timestamps."
+    description: "Seconds from opening to closing, added over the cases that have both times, by the day opened. Sample: the usual build loads only cases opened in the first 8 minutes of each hour, so this isn't the city's total. Shares and averages are fine."
     type: simple
     type_params:
       measure: cases_311_resolution_seconds_sum
 
   - name: cases_311_resolution_hours_total
     label: "311 Total Resolution Hours"
-    description: "Sum whole seconds before converting to hours so aggregation order cannot change the result."
+    description: "cases_311_resolution_seconds_total in hours. Sample: the usual build loads only cases opened in the first 8 minutes of each hour, so this isn't the city's total. Shares and averages are fine."
     type: derived
     type_params:
       expr: "cases_311_resolution_seconds_total / 3600.0"
@@ -113,42 +113,70 @@ metrics:
 
   - name: cases_311_resolved_timed
     label: "311 Resolved Cases (Timed)"
-    description: "Count of resolved 311 cases with valid resolution duration."
+    description: "311 cases with a known time from opening to closing, by the day opened. Sample: the usual build loads only cases opened in the first 8 minutes of each hour, so this isn't the city's total. Shares and averages are fine."
     type: simple
     type_params:
       measure: cases_311_resolved_with_hours_count
 
   - name: fire_ems_dispatches
     label: "Fire & EMS Dispatches"
-    description: "Count of SF Fire & EMS unit dispatches."
+    description: "Fire and ambulance units sent, one for each unit on each 911 call, including units that never arrived. Not the number of calls: for that use fire_911_calls. Sample: the usual build loads only calls received in the first 15 minutes of each hour, so this isn't the city's total. Shares and averages are fine."
     type: simple
     type_params:
       measure: fire_ems_dispatch_count
 
   - name: fire_response_seconds_total
     label: "Fire Response Seconds Total"
-    description: "Total elapsed seconds from 911 receipt to unit on-scene."
+    description: "Seconds from the 911 call to arrival, added over the units that have an arrival time. Sample: the usual build loads only calls received in the first 15 minutes of each hour, so this isn't the city's total. Shares and averages are fine."
     type: simple
     type_params:
       measure: fire_response_seconds_sum
 
   - name: fire_response_timed
     label: "Fire Dispatches (Timed)"
-    description: "Count of Fire/EMS dispatches with valid on-scene timestamp."
+    description: "Units sent that have an arrival time, which are the ones that response times use. Sample: the usual build loads only calls received in the first 15 minutes of each hour, so this isn't the city's total. Shares and averages are fine."
     type: simple
     type_params:
       measure: fire_response_timed_count
 
+  - name: fire_911_calls
+    description: "Different 911 calls that the Fire Department sent at least one unit to. A call with five units counts once. fire_ems_dispatches counts the units. Grouped by a column of the unit, such as its type, a call counts in every group that has one of its units. Sample: the usual build loads only calls received in the first 15 minutes of each hour, so this isn't the city's total. Shares and averages are fine."
+    label: "Fire Department 911 Calls"
+    type: simple
+    type_params:
+      measure: fire_911_call_count
+
+  - name: median_permit_issuance_days
+    description: "The middle number of days from filing to issue, over the permit records filed in a period (one for each address) that have been issued. Those not issued yet are left out, so recent periods look faster than they will be. Most records are over-the-counter alterations issued within days, so filter permit__permit_type_desc to ask about one kind, such as new construction."
+    label: "Median Days From Filing To Permit Issue"
+    type: simple
+    type_params:
+      measure: permit_issuance_days_median
+
+  - name: median_bike_ride_minutes
+    description: "The length of a typical Bay Wheels ride, in minutes: the middle value over the loaded rides that start in San Francisco. A few very long rides don't move it."
+    label: "Median Bay Wheels Ride (Minutes)"
+    type: simple
+    type_params:
+      measure: bike_ride_minutes_median
+
+  - name: avg_bike_ride_minutes
+    description: "The mean length of a Bay Wheels ride in minutes. Bikes that weren't returned for hours pull it above median_bike_ride_minutes."
+    label: "Average Bay Wheels Ride (Minutes)"
+    type: simple
+    type_params:
+      measure: bike_ride_minutes_avg
+
   - name: parking_revenue_usd
     label: "Parking Meter Revenue ($)"
-    description: "Gross SFMTA parking meter revenue in USD."
+    description: "Dollars paid at parking meters, by the day a session started. Sample: the usual build loads only sessions that start in 15 seconds of each hour, so this isn't the city's total. Shares and averages are fine."
     type: simple
     type_params:
       measure: parking_revenue_usd_sum
 
   - name: parking_transactions
     label: "Parking Meter Transactions"
-    description: "Count of SFMTA parking meter transactions."
+    description: "Payment sessions at parking meters. Sample: the usual build loads only sessions that start in 15 seconds of each hour, so this isn't the city's total. Shares and averages are fine."
     type: simple
     type_params:
       measure: parking_txn_count
@@ -178,14 +206,14 @@ metrics:
 
   - name: permits_filed
     label: "Building Permits Filed"
-    description: "Count of SF building permits filed."
+    description: "Permit applications counted once for each address they cover, by the day filed. One permit number with three addresses counts three times. Answers how many permit records were filed. For different permit numbers use funnel_permits_filed, and for permits on parcels of the tax roll assessed_parcel_permits_filed. Includes every type, and most are over-the-counter alterations."
     type: simple
     type_params:
       measure: permits_filed_count
 
   - name: permits_issued_30d
     label: "Permits Issued Within 30 Days (Inclusive)"
-    description: "Count of filed permits issued within 30 calendar days inclusive (`filed_date <= issued_date <= filed_date + 30 days`, matching `fct_building_permits.is_issued_within_30d`)."
+    description: "Of the permit records filed in a period (one for each address, see permits_filed), those issued within 30 days of filing, day 30 included."
     type: simple
     type_params:
       measure: permits_issued_30d_count
@@ -246,7 +274,7 @@ metrics:
 
   - name: cases_311_unclosed
     label: "311 Unclosed Cases"
-    description: "Opened 311 cases not yet closed."
+    description: "Of the 311 cases opened in a period, how many weren't closed by the day of the download. It leaves out cases opened earlier, so it isn't the backlog: for what was open on a day, use ending_open_311_backlog. Sample: the usual build loads only cases opened in the first 8 minutes of each hour, so this isn't the city's total. Shares and averages are fine."
     type: derived
     type_params:
       expr: "cases_311_opened - cases_311_closed"
@@ -265,7 +293,7 @@ metrics:
 
   - name: cases_311_closure_rate
     label: "311 Closure Rate"
-    description: "Share of opened 311 cases closed."
+    description: "Share of opened 311 cases closed. From a sample: the usual build loads only cases opened in the first 8 minutes of each hour. A share, average or percentile of it is still fine."
     type: ratio
     type_params:
       numerator: cases_311_closed
@@ -273,7 +301,7 @@ metrics:
 
   - name: avg_311_resolution_hours
     label: "Avg 311 Resolution Time (Hours)"
-    description: "Mean hours from 311 case open to close."
+    description: "Mean hours from 311 case open to close. From a sample: the usual build loads only cases opened in the first 8 minutes of each hour. A share, average or percentile of it is still fine."
     type: ratio
     type_params:
       numerator: cases_311_resolution_hours_total
@@ -281,7 +309,7 @@ metrics:
 
   - name: avg_fire_response_seconds
     label: "Avg Fire/EMS Response Time (Seconds)"
-    description: "Mean seconds from 911 receipt to unit on-scene."
+    description: "Mean seconds from the 911 call to a unit on scene, over the units that arrived. Long waits pull it above the median, so use median_fire_response_seconds for the usual time. From a sample: the usual build loads only calls received in the first 15 minutes of each hour. A share, average or percentile of it is still fine."
     type: ratio
     type_params:
       numerator: fire_response_seconds_total
@@ -289,7 +317,7 @@ metrics:
 
   - name: avg_parking_revenue_per_txn
     label: "Avg Parking Revenue per Transaction ($)"
-    description: "Mean gross USD paid per SFMTA parking meter transaction."
+    description: "Mean gross USD paid per SFMTA parking meter transaction. From a sample: the usual build loads only sessions that start in 15 seconds of each hour. A share, average or percentile of it is still fine."
     type: ratio
     type_params:
       numerator: parking_revenue_usd
@@ -305,7 +333,7 @@ metrics:
 
   - name: permit_30d_issuance_rate
     label: "30-Day Permit Issuance Rate (Inclusive <= 30d)"
-    description: "Share of filed building permits issued within 30 calendar days inclusive (`filed_date <= issued_date <= filed_date + 30 days`, matching `is_issued_within_30d`; differs on exact day 30 from exclusive MetricFlow conversion metric `permit_30d_conversion_rate`)."
+    description: "permits_issued_30d divided by permits_filed, both counted once for each address. A permit issued on day 30 counts, unlike in permit_30d_conversion_rate."
     type: ratio
     type_params:
       numerator: permits_issued_30d
@@ -314,7 +342,7 @@ metrics:
   # --- Cumulative Bounded Metrics (Time-Spine Inverse Dependency Mapping!) ---
   - name: rolling_7d_cases_311
     label: "Rolling 7-Day 311 Cases"
-    description: "7-day trailing cumulative count of opened 311 cases."
+    description: "311 cases opened in the 7 days that end on each day. The loaded data starts on July 1, 2026 in the usual build, so the first 6 days cover fewer than 7. Sample: the usual build loads only cases opened in the first 8 minutes of each hour, so this isn't the city's total. Shares and averages are fine."
     type: cumulative
     type_params:
       measure: cases_311_opened_count
@@ -337,7 +365,7 @@ metrics:
 
   - name: rolling_28d_bike_rides
     label: "Rolling 28-Day Bay Wheels Rides"
-    description: "28-day trailing cumulative Bay Wheels rides."
+    description: "Bay Wheels rides in the 28 days that end on each day. The loaded data starts on July 1, 2026 in the usual build, so the first 27 days cover fewer than 28."
     type: cumulative
     type_params:
       measure: bike_ride_count
@@ -361,7 +389,7 @@ metrics:
   # --- Period-to-Date Metric ---
   - name: mtd_parking_revenue_usd
     label: "MTD Parking Meter Revenue ($)"
-    description: "Month-to-date cumulative SFMTA parking meter revenue."
+    description: "Dollars paid at parking meters from the first of the month to each day. The loaded data starts on July 1, 2026 in the usual build. Sample: the usual build loads only sessions that start in 15 seconds of each hour, so this isn't the city's total. Shares and averages are fine."
     type: cumulative
     type_params:
       measure: parking_revenue_usd_sum
@@ -385,7 +413,7 @@ metrics:
   # --- Offset Metrics (Feb 28 <-> Mar 31 Calendar Irreversibility Test!) ---
   - name: parking_revenue_prev_month
     label: "Prior Month Parking Revenue ($)"
-    description: "SFMTA parking meter revenue shifted back 1 calendar month."
+    description: "Parking meter dollars of the month before. Sample: the usual build loads only sessions that start in 15 seconds of each hour, so this isn't the city's total. Shares and averages are fine."
     type: derived
     type_params:
       expr: "prev_month_rev"
@@ -396,7 +424,7 @@ metrics:
 
   - name: parking_revenue_mom_change
     label: "Parking Revenue MoM Change ($)"
-    description: "Month-over-month change in parking meter revenue."
+    description: "Parking meter dollars minus those of the month before. Sample: the usual build loads only sessions that start in 15 seconds of each hour, so this isn't the city's total. Shares and averages are fine."
     type: derived
     type_params:
       expr: "parking_revenue_usd - prev_month_rev"
@@ -409,7 +437,7 @@ metrics:
   # --- Semi-Additive Snapshot Metric (Summable across Neighborhoods, NOT across Days!) ---
   - name: ending_open_311_backlog
     label: "Ending Open 311 Case Backlog (Sampled Cohort)"
-    description: "Semi-additive count of open 311 cases at period end over the preset minute-subsampled 311 cohort plus up to 365 days of pre-window open carry-in (summable across neighborhoods, never across days)."
+    description: "311 cases open at the end of the last day of each period, for all agencies and divisions of the city. It includes cases opened up to 365 days before the loaded data starts (July 1, 2026 in the usual build) that weren't closed by then, and leaves out older ones. So it isn't cases opened minus cases closed: that misses the cases already open. Can be added up over places, never over days. Sample: the usual build loads only cases opened in the first 8 minutes of each hour, so this isn't the city's total. Shares and averages are fine."
     type: simple
     type_params:
       measure: open_311_cases_snapshot
@@ -437,7 +465,7 @@ metrics:
   # --- Unbounded Cumulative Metric (Deliberately `full_rebuild_required`!) ---
   - name: all_time_parking_revenue_usd
     label: "All-Time Cumulative Parking Revenue ($)"
-    description: "Running total of parking revenue over all time."
+    description: "Dollars paid at parking meters from the first loaded day (July 1, 2026 in the usual build) up to each day. Sample: the usual build loads only sessions that start in 15 seconds of each hour, so this isn't the city's total. Shares and averages are fine."
     type: cumulative
     type_params:
       measure: parking_revenue_usd_sum
@@ -460,28 +488,28 @@ metrics:
   # --- Non-Decomposed Rollup-Trap Metrics (direct AVG / MIN / MAX) ---
   - name: avg_fire_response_seconds_direct
     label: "Avg Fire Response Seconds (Direct AVG — Non-Decomposed Rollup Trap)"
-    description: "Direct average of response seconds. Unlike the ratio avg_fire_response_seconds, it can't be added up from smaller groups."
+    description: "The same mean as avg_fire_response_seconds, written as one AVG. Unlike that ratio, it can't be added up from smaller groups. Prefer median_fire_response_seconds. From a sample: the usual build loads only calls received in the first 15 minutes of each hour. A share, average or percentile of it is still fine."
     type: simple
     type_params:
       measure: fire_response_seconds_avg_direct
 
   - name: min_fire_response_seconds
     label: "Min Fire/EMS Response Time (Seconds)"
-    description: "Minimum elapsed seconds from 911 receipt to on-scene."
+    description: "The shortest time from the 911 call to arrival among the loaded calls, which are a sample (the first 15 minutes of each hour in the usual build)."
     type: simple
     type_params:
       measure: fire_response_seconds_min
 
   - name: max_fire_response_seconds
     label: "Max Fire/EMS Response Time (Seconds)"
-    description: "Maximum elapsed seconds from 911 receipt to on-scene."
+    description: "The longest time from the 911 call to arrival among the loaded calls, which are a sample (the first 15 minutes of each hour in the usual build)."
     type: simple
     type_params:
       measure: fire_response_seconds_max
 
   - name: fire_response_seconds_p90
     label: "P90 Fire/EMS Response Time (Seconds)"
-    description: "Exact continuous 90th-percentile Fire/EMS response time in seconds (R-7 interpolation across ClickHouse, DuckDB, and Postgres; non-rollup-safe)."
+    description: "Nine of ten units that arrived did so within this many seconds of the 911 call, interpolated between two values. Use it for how long the slow responses take, and median_fire_response_seconds for the usual time. From a sample: the usual build loads only calls received in the first 15 minutes of each hour. A share, average or percentile of it is still fine."
     type: simple
     type_params:
       measure: fire_response_seconds_p90

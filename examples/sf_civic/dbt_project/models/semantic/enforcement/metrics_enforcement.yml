@@ -44,7 +44,7 @@ metrics:
 
   - name: funnel_permits_filed
     label: "Funnel: Permits Filed"
-    description: "Permit numbers filed in the loaded window; a number whose parcels lie in two tenants counts once in each."
+    description: "Different permit numbers filed in the loaded data, however many addresses each covers. Answers how many permits were applied for. A number whose addresses lie in two tenants counts once in each. permits_filed counts each address."
     type: simple
     type_params:
       measure: funnel_permit_count
@@ -332,7 +332,7 @@ metrics:
 
   - name: parking_citations_mtd_sampled
     label: "Month-To-Date Parking Citations (Sample)"
-    description: "Month-to-date running count. Sample total, not a city total: only citations with certain digits in their number are loaded (1 in 10 on dev and recent, 3 in 10 on medium, 5 in 10 on full and full_through_2026; a custom window follows the preset it was fetched with)."
+    description: "Parking citations from the first of the month to each day. The loaded data starts on July 1, 2026 in the usual build. Sample total, not a city total: only citations with certain digits in their number are loaded (1 in 10 on dev and recent, 3 in 10 on medium, 5 in 10 on full and full_through_2026; a custom window follows the preset it was fetched with)."
     type: cumulative
     type_params:
       measure: parking_citation_count_sampled
@@ -362,28 +362,28 @@ metrics:
 
   - name: camera_comparison_crashes
     label: "Crashes In The Camera Block Comparison"
-    description: "Injury crashes in the loaded window with a known intersection; group by camera_crash__is_at_camera_block to compare. Blank when no camera data is loaded (dev and medium). Cameras were put on streets that already had many crashes, so a difference is not the effect of a camera."
+    description: "Injury crashes in the loaded window with a known intersection; group by camera_crash__is_at_camera_block to compare. Blank when no camera data is loaded (medium). Cameras were put on streets that already had many crashes, so a difference is not the effect of a camera."
     type: simple
     type_params:
       measure: camera_crash_classified_count
 
   - name: camera_comparison_injuries
     label: "Injuries In The Camera Block Comparison"
-    description: "People injured in the crashes of camera_comparison_crashes. Blank when no camera data is loaded (dev and medium)."
+    description: "People injured in the crashes of camera_comparison_crashes. Blank when no camera data is loaded (medium)."
     type: simple
     type_params:
       measure: camera_crash_classified_injuries
 
   - name: camera_block_crashes
     label: "Crashes At Camera Blocks"
-    description: "Injury crashes at either end of a block that has a speed camera in the loaded window and in the same tenant, including crashes from before the camera started. Blank when no camera data is loaded (dev and medium)."
+    description: "Injury crashes at either end of a block that has a speed camera in the loaded window and in the same tenant, including crashes from before the camera started. Blank when no camera data is loaded (medium)."
     type: simple
     type_params:
       measure: camera_block_crash_count
 
   - name: camera_block_crash_share
     label: "Share Of Crashes At Camera Blocks"
-    description: "Crashes at camera blocks / injury crashes with a known intersection. Describes where crashes happen, not the effect of a camera. Blank when no camera data is loaded (dev and medium)."
+    description: "Crashes at camera blocks / injury crashes with a known intersection. Describes where crashes happen, not the effect of a camera. Blank when no camera data is loaded (medium)."
     type: ratio
     type_params:
       numerator: camera_block_crashes
@@ -391,21 +391,21 @@ metrics:
 
   - name: speed_camera_warnings
     label: "Speed Camera Warnings"
-    description: "Warnings issued. Camera data starts 2025-04-01; empty in dev and medium."
+    description: "Warnings issued. Camera data starts 2025-04-01; empty in medium."
     type: simple
     type_params:
       measure: speed_camera_warning_count
 
   - name: speed_camera_citations
     label: "Speed Camera Citations"
-    description: "Citations issued; the first were on 2025-08-05. Camera data starts 2025-04-01; empty in dev and medium."
+    description: "Citations issued; the first were on 2025-08-05. Camera data starts 2025-04-01; empty in medium."
     type: simple
     type_params:
       measure: speed_camera_citation_count
 
   - name: speed_camera_citations_every_day
     label: "Speed Camera Citations (Every Calendar Day)"
-    description: "Citations on every calendar day. Days without a camera report, such as unreleased days and days before the program, stay blank rather than 0. Camera data starts 2025-04-01; empty in dev and medium."
+    description: "Citations on every calendar day. Days without a camera report, such as unreleased days and days before the program, stay blank rather than 0. Camera data starts 2025-04-01; empty in medium."
     type: simple
     type_params:
       measure:
@@ -414,35 +414,35 @@ metrics:
 
   - name: speed_camera_issued
     label: "Speed Camera Warnings And Citations"
-    description: "Warnings plus citations. Camera data starts 2025-04-01; empty in dev and medium."
+    description: "Warnings plus citations. Camera data starts 2025-04-01; empty in medium."
     type: simple
     type_params:
       measure: speed_camera_issued_count
 
   - name: speed_camera_active_camera_days
     label: "Active Camera-Days"
-    description: "Camera direction days with at least one warning or citation. Camera data starts 2025-04-01; empty in dev and medium."
+    description: "Camera direction days with at least one warning or citation. Camera data starts 2025-04-01; empty in medium."
     type: simple
     type_params:
       measure: speed_camera_active_day_count
 
   - name: speed_camera_citation_period_citations
     label: "Citations Since Citing Began"
-    description: "Citations on or after 2025-08-05. Camera data starts 2025-04-01; empty in dev and medium."
+    description: "Citations on or after 2025-08-05. Camera data starts 2025-04-01; empty in medium."
     type: simple
     type_params:
       measure: speed_camera_period_citation_count
 
   - name: speed_camera_citation_period_issued
     label: "Issued Since Citing Began"
-    description: "Warnings plus citations on or after 2025-08-05. Camera data starts 2025-04-01; empty in dev and medium."
+    description: "Warnings plus citations on or after 2025-08-05. Camera data starts 2025-04-01; empty in medium."
     type: simple
     type_params:
       measure: speed_camera_period_issued_count
 
   - name: speed_camera_citation_share
     label: "Citation Share"
-    description: "Citations / (warnings + citations), from 2025-08-05 only. Camera data starts 2025-04-01; empty in dev and medium."
+    description: "Citations / (warnings + citations), from 2025-08-05 only. Camera data starts 2025-04-01; empty in medium."
     type: ratio
     type_params:
       numerator: speed_camera_citation_period_citations
@@ -450,21 +450,21 @@ metrics:
 
   - name: speed_camera_bucketed_events
     label: "Events With A Speed Bucket"
-    description: "Warnings and citations counted in the over-limit buckets (buckets are blank on some rows). Camera data starts 2025-04-01; empty in dev and medium."
+    description: "Warnings and citations counted in the over-limit buckets (buckets are blank on some rows). Camera data starts 2025-04-01; empty in medium."
     type: simple
     type_params:
       measure: speed_camera_bucketed_count
 
   - name: speed_camera_events_21_plus
     label: "Events 21+ MPH Over"
-    description: "Warnings and citations at 21 mph or more over the limit, on rows with all three speed buckets. Camera data starts 2025-04-01; empty in dev and medium."
+    description: "Warnings and citations at 21 mph or more over the limit, on rows with all three speed buckets. Camera data starts 2025-04-01; empty in medium."
     type: simple
     type_params:
       measure: speed_camera_bucketed_over_21_count
 
   - name: speed_camera_share_21_plus
     label: "Share 21+ MPH Over"
-    description: "Events at 21+ mph over / events with a speed bucket. Camera data starts 2025-04-01; empty in dev and medium."
+    description: "Events at 21+ mph over / events with a speed bucket. Camera data starts 2025-04-01; empty in medium."
     type: ratio
     type_params:
       numerator: speed_camera_events_21_plus
@@ -472,21 +472,21 @@ metrics:
 
   - name: speed_camera_speed_weighted_total
     label: "Speed Weighted Total"
-    description: "Average issued speed times events, the numerator of the weighted average speed. Camera data starts 2025-04-01; empty in dev and medium."
+    description: "Average issued speed times events, the numerator of the weighted average speed. Camera data starts 2025-04-01; empty in medium."
     type: simple
     type_params:
       measure: speed_camera_speed_weighted_sum
 
   - name: speed_camera_speed_weight_events
     label: "Speed Weight Events"
-    description: "Events on rows that report an average speed. Camera data starts 2025-04-01; empty in dev and medium."
+    description: "Events on rows that report an average speed. Camera data starts 2025-04-01; empty in medium."
     type: simple
     type_params:
       measure: speed_camera_speed_weight
 
   - name: speed_camera_avg_issued_speed_mph
     label: "Average Speed Of Warned Or Cited Vehicles"
-    description: "Event-weighted average over ticketed or warned vehicles only; says nothing about drivers who were not flagged. Camera data starts 2025-04-01; empty in dev and medium."
+    description: "Event-weighted average over ticketed or warned vehicles only; says nothing about drivers who were not flagged. Camera data starts 2025-04-01; empty in medium."
     type: ratio
     type_params:
       numerator: speed_camera_speed_weighted_total
@@ -494,7 +494,7 @@ metrics:
 
   - name: speed_camera_issued_per_active_camera_day
     label: "Issued Per Active Camera-Day"
-    description: "Warnings plus citations per active camera direction day. Camera data starts 2025-04-01; empty in dev and medium."
+    description: "Warnings plus citations per active camera direction day. Camera data starts 2025-04-01; empty in medium."
     type: ratio
     type_params:
       numerator: speed_camera_issued

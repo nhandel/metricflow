@@ -242,8 +242,7 @@ metrics:
     denominator: job_assignment_years
 - name: cumulative_actual_spending_usd
   label: Cumulative Actual Spending ($)
-  description: Actual spending added up from the first fiscal year loaded, so the level depends on the data loaded. Group by metric_time__year; years after the last
-    one loaded repeat its value.
+  description: "Actual spending added up from the first loaded fiscal year (2026, which starts July 1, 2025, in the usual build). Group by metric_time__year; years after the last loaded one repeat its value."
   type: cumulative
   type_params:
     measure: actual_spending_usd

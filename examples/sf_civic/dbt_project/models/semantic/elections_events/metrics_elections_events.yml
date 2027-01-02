@@ -141,8 +141,7 @@ metrics:
     measure: street_permit_duration_p90
 - name: cumulative_street_permit_blocks
   label: Cumulative Permitted Blocks
-  description: Running total of permitted blocks from the start of the loaded window. It stays flat on time-spine days
-    after the window.
+  description: "Permitted blocks added up from the start of the loaded data (July 1, 2026 in the usual build) to each day, by scheduled start. It stays flat on days after the data ends."
   type: cumulative
   type_params:
     measure: street_permit_block_sum
@@ -164,9 +163,7 @@ metrics:
       offset_window: 1 month
 - name: active_street_permit_blocks
   label: Permit Blocks in Force
-  description: Approved permit blocks inside their scheduled period on the last loaded day of each period (semi-additive).
-    Permits that started before the loaded window are missing, so the level climbs through the window; do not read
-    the climb as growth. A permit approved after its start date counts from the start date.
+  description: "Approved permit blocks inside their scheduled period on the last loaded day of each period (semi-additive). Permits that started before the loaded window are missing, so the level climbs through the window; do not read the climb as growth. A permit approved after its start date counts from the start date. The loaded data starts on July 1, 2026 in the usual build."
   type: simple
   type_params:
     measure: street_permit_active_block_sum
@@ -179,14 +176,13 @@ metrics:
     measure: street_permit_active_block_day_sum
 - name: street_permit_days_with_activity
   label: Days With a Permit in Force
-  description: Distinct days with at least one permit block in force; days on which the group reads 0 are not counted.
+  description: "Distinct days with at least one permit block in force; days on which the group reads 0 are not counted. Permits that started before the loaded data (July 1, 2026 in the usual build) are missing, so it reads low early on."
   type: simple
   type_params:
     measure: street_permit_active_day_count
 - name: avg_daily_street_permit_blocks_in_force
   label: Permit Blocks in Force per Active Day
-  description: Block-days over the days on which the group had at least one permit block in force. Days with none are
-    not in the denominator, so a sparse group reads higher than its calendar-day average.
+  description: "Block-days over the days on which the group had at least one permit block in force. Days with none are not in the denominator, so a sparse group reads higher than its calendar-day average. Permits that started before the loaded data (July 1, 2026 in the usual build) are missing, so it reads low early on."
   type: ratio
   type_params:
     numerator: street_permit_block_days_in_force
@@ -270,8 +266,7 @@ metrics:
       join_to_timespine: true
 - name: cumulative_earthquakes
   label: Cumulative Earthquakes
-  description: Running earthquake count from the start of the loaded window; 0 on days before the first earthquake,
-    flat on time-spine days after the window.
+  description: "Earthquakes added up from the start of the loaded data (July 1, 2026 in the usual build) to each day. 0 before the first one, flat after the data ends."
   type: cumulative
   type_params:
     measure: daily_earthquake_sum
@@ -281,8 +276,7 @@ metrics:
         summable: false
 - name: earthquakes_trailing_7d
   label: Earthquakes, Trailing 7 Days
-  description: Earthquakes in the 7 days ending on each day. The first six days of the loaded window cover fewer days,
-    and so do the days after its end.
+  description: "Earthquakes in the 7 days that end on each day. The loaded data starts on July 1, 2026 in the usual build, so the first 6 days cover fewer than 7, and so do the days after it ends."
   type: cumulative
   type_params:
     measure: daily_earthquake_sum
@@ -294,8 +288,7 @@ metrics:
         summable: false
 - name: earthquakes_month_to_date
   label: Earthquakes, Month to Date
-  description: Earthquakes since the first of the month, or since the window start in the first loaded month; 0 until the
-    first one, and flat after the window until its month ends.
+  description: "Earthquakes from the first of the month to each day. The loaded data starts on July 1, 2026 in the usual build; a build that starts mid-month counts that month from its start. 0 until the first one, and flat after the data ends until its month ends."
   type: cumulative
   type_params:
     measure: daily_earthquake_sum

@@ -1,8 +1,10 @@
-# Fire and ambulance calls. call_6 has no response time.
+# Units sent to 911 calls. call_1 and call_2 are two units of one call, as are call_5 and call_6. call_6 has no response time.
 table_snapshot:
   table_name: fct_fire_ems_calls
   column_definitions:
     - name: dispatch_row_id
+      type: STRING
+    - name: call_number
       type: STRING
     - name: call_date
       type: TIME
@@ -29,9 +31,9 @@ table_snapshot:
     - name: is_als_unit
       type: INT
   rows:
-    - ["call_1", "2026-01-30", "2026-01-30", "geo_mission", "tenant_south", "FIR", "60", "Medical Incident", "Life-Threatening", "3", "MEDIC", "B02", "1"]
-    - ["call_2", "2026-01-30", "2026-01-30", "geo_mission", "tenant_south", "FIR", "120", "Medical Incident", "Life-Threatening", "3", "ENGINE", "B02", "1"]
-    - ["call_3", "2026-01-31", "2026-01-31", "geo_castro", "tenant_central", "FIR", "180", "Medical Incident", "Life-Threatening", "3", "MEDIC", "B02", "1"]
-    - ["call_4", "2026-02-01", "2026-02-01", "geo_castro", "tenant_central", "FIR", "240", "Medical Incident", "Life-Threatening", "3", "MEDIC", "B02", "1"]
-    - ["call_5", "2026-02-02", "2026-02-02", null, "tenant_south", "FIR", "1000", "Medical Incident", "Life-Threatening", "3", "ENGINE", "B02", "1"]
-    - ["call_6", "2026-02-02", "2026-02-02", null, "tenant_south", "FIR", null, "Medical Incident", "Life-Threatening", "3", "ENGINE", "B02", "1"]
+    - ["call_1", "911_1", "2026-01-30", "2026-01-30", "geo_mission", "tenant_south", "FIR", "60", "Medical Incident", "Life-Threatening", "3", "MEDIC", "B02", "1"]
+    - ["call_2", "911_1", "2026-01-30", "2026-01-30", "geo_mission", "tenant_south", "FIR", "120", "Medical Incident", "Life-Threatening", "3", "ENGINE", "B02", "1"]
+    - ["call_3", "911_2", "2026-01-31", "2026-01-31", "geo_castro", "tenant_central", "FIR", "180", "Medical Incident", "Life-Threatening", "3", "MEDIC", "B02", "1"]
+    - ["call_4", "911_3", "2026-02-01", "2026-02-01", "geo_castro", "tenant_central", "FIR", "240", "Medical Incident", "Life-Threatening", "3", "MEDIC", "B02", "1"]
+    - ["call_5", "911_4", "2026-02-02", "2026-02-02", null, "tenant_south", "FIR", "1000", "Medical Incident", "Life-Threatening", "3", "ENGINE", "B02", "1"]
+    - ["call_6", "911_4", "2026-02-02", "2026-02-02", null, "tenant_south", "FIR", null, "Medical Incident", "Life-Threatening", "3", "ENGINE", "B02", "1"]

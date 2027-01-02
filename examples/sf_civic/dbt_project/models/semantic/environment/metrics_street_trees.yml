@@ -180,7 +180,7 @@ metrics:
     measure: street_tree_planted_sum
 - name: street_trees_planted_to_date
   label: Dated Street Trees Planted to Date
-  description: Running total of inventory trees with a planting date on or before the period. Not the number of trees at that time, because removed trees are absent.
+  description: "Trees in today's inventory with a planting date on or before each period, added up from the earliest date in it (1955 in the usual build). Not the number of trees at that time, because removed trees are absent. The calendar table starts in December 2023, so earlier periods aren't returned."
   type: cumulative
   type_params:
     measure: street_tree_planted_sum

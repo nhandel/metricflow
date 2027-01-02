@@ -84,6 +84,7 @@ resolved as (
         e.last_activity_date as last_activity_date,
         {{ bool_flag('e.issued_date is not null') }} as is_issued,
         {{ bool_flag("e.issued_date is not null and e.issued_date >= e.filed_date and e.issued_date <= " ~ add_days('e.filed_date', 30)) }} as is_issued_within_30d,
+        case when e.issued_date >= e.filed_date then {{ days_between('e.filed_date', 'e.issued_date') }} end as days_to_issue,
         coalesce(e.estimated_cost_usd, {{ dec_zero(18, 2) }}) as estimated_cost_usd,
         -- Ignore zero revised_cost placeholders on filed/withdrawn permits when estimated_cost is positive
         case
@@ -139,6 +140,7 @@ select
     last_activity_date,
     is_issued,
     is_issued_within_30d,
+    days_to_issue,
     estimated_cost_usd,
     effective_cost_usd,
     existing_use,

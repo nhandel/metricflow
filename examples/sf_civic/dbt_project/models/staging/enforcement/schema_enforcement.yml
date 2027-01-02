@@ -205,7 +205,7 @@ models:
   - name: longitude
     description: WGS84 longitude rounded to a 0.0005 degree grid (about 50 m) at download. Location data.
 - name: stg_speed_camera_citations
-  description: Typed speed camera site-days. Empty in dev and medium.
+  description: Typed speed camera site-days. Empty in medium.
   columns:
   - name: enforcement_date
     description: Calendar day.
