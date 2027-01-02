@@ -581,6 +581,8 @@ def test_invalid_top_level_dimension(
             "`neighborhood__some_value`.",
         ),
         ({"metrics": ["neighborhood"]}, "The metric `neighborhood` has the name of the entity."),
+        # Another rule has the error for a filter that can't be read.
+        ({"metrics": ["unreadable_permits"]}, None),
         # This one has a metric in its filter.
         ({"metrics": ["high_volume_geo_crashes"]}, None),
     ),
@@ -596,10 +598,16 @@ def test_invalid_metric_of_top_level_dimension(
             PydanticWhereFilter(where_sql_template="{{ Dimension('geo__neighborhood__some_value') }} IS NULL")
         ]
     )
+    unreadable_filter = PydanticWhereFilterIntersection(
+        where_filters=[PydanticWhereFilter(where_sql_template="{{ Dimension( }}")]
+    )
     manifest.metrics = [
         *manifest.metrics,
         permits_filed.copy(deep=True, update={"name": "filtered_permits", "label": None, "filter": metric_filter}),
         permits_filed.copy(deep=True, update={"name": "neighborhood", "label": None}),
+        permits_filed.copy(
+            deep=True, update={"name": "unreadable_permits", "label": None, "filter": unreadable_filter}
+        ),
     ]
     definition = {
         "name": "some_value",
