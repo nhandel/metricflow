@@ -1,7 +1,7 @@
 # SF Civic: the ehat example
 
 A dbt project that turns San Francisco's open data into a warehouse with a semantic layer. It covers 311 cases, crashes,
-bike trips, permits, parking, budgets, BART, property and elections: 46 source tables, 92 semantic models and 391 metrics.
+bike trips, permits, parking, budgets, BART, property and elections: 46 source tables, 92 semantic models and 398 metrics.
 
 ehat uses it in two ways:
 
@@ -48,6 +48,7 @@ Add `--check` to the second command to see whether the copy is current without c
 | --- | --- |
 | `sources_manifest.yml` | Every source, its license, and the date ranges and suites you can build |
 | `dbt_project/models/semantic/` | Semantic models, metrics and saved queries |
+| `roles.yml` | Semantic models that link to the same table more than once, or to themselves. dbt doesn't know these |
 | `default_paths.yml` | Which joins a short name such as `supervisor_district` uses when there are several ways to get there |
 | `calculated_dimensions.yml` | Dimensions that are calculated from many rows, such as whether a permit ever failed an inspection, and metrics that only use some rows, such as the cost of the last permit |
 | `top_level_dimensions.yml` | Dimensions that are calculated from other dimensions and metrics, such as the state of a permit |

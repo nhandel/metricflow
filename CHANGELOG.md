@@ -83,7 +83,7 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
   `competing_paths` of an `AMBIGUOUS_JOIN_PATH` error. If two semantic models give the same
   full name, the error has the names of the semantic models
 - `Dimension` and `TimeDimension` in a filter accept full names, such as `Dimension('order__customer__country')`
-- The [SF Civic example](examples/sf_civic/README.md), a dbt project with 391 metrics on San Francisco's open data
+- The [SF Civic example](examples/sf_civic/README.md), a dbt project with 398 metrics on San Francisco's open data
 
 ### Changed
 

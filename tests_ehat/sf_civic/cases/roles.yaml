@@ -1,0 +1,66 @@
+# Several links from one table to another, or to the same table. `examples/sf_civic/roles.yml` has the roles.
+
+- name: two_roles
+  about: "The stations where trips start and end are the same table. Each of the two links gets its own row of it."
+  metrics: [bart_selected_pair_trips]
+  group_by: [origin_station__station_name, destination_station__station_name]
+  columns: [origin_station__station_name, destination_station__station_name, bart_selected_pair_trips]
+  rows:
+    - ["16th Street / Mission", "Glen Park", 7]
+    - ["16th Street / Mission", "San Francisco International Airport", 10]
+    - ["Glen Park", "San Francisco International Airport", 5]
+    - ["San Francisco International Airport", "Glen Park", 3]
+
+- name: role_in_filter
+  about: "Trips that start in the city, by where they end. The filter and the group-by use different roles."
+  metrics: [bart_selected_pair_trips]
+  group_by: [destination_station__station_name]
+  where: ["{{ Dimension('origin_station__is_sf_station') }} = 1"]
+  columns: [destination_station__station_name, bart_selected_pair_trips]
+  rows:
+    - ["Glen Park", 7]
+    - ["San Francisco International Airport", 15]
+
+- name: join_through_a_role
+  about: "Trips that end in Castro, by where they start. The neighborhood is two joins away, through the station. The trip's own place has other neighborhoods."
+  metrics: [bart_selected_pair_trips]
+  group_by: [origin_station__station_name]
+  where: ["{{ Entity('destination_station__geo__neighborhood') }} = 'castro'"]
+  columns: [origin_station__station_name, bart_selected_pair_trips]
+  rows:
+    - ["16th Street / Mission", 7]
+    - ["San Francisco International Airport", 3]
+
+- name: rows_of_a_role
+  about: "Trips that start at a station where other trips end. No trip ends at 16th Street, though trips start there."
+  metrics: [bart_selected_pair_trips]
+  group_by: [origin_station__station_name]
+  where: ["EXISTS(origin_station__trips_to)"]
+  columns: [origin_station__station_name, bart_selected_pair_trips]
+  rows:
+    - ["Glen Park", 5]
+    - ["San Francisco International Airport", 3]
+  metricflow_v2:
+    cause: v2_refuses
+    about: "MetricFlow v2 reads the name in `EXISTS` as a column, which doesn't exist."
+
+- name: self_join
+  about: "A day links to the first day of its fiscal quarter, which is in the same table. This shows the month of that day, which is 4 of the fiscal year for December, and 7 for January and February."
+  metrics: [permits_filed]
+  group_by: [fiscal_day__fiscal_month_num, fiscal_day__fiscal_quarter_start__fiscal_month_num]
+  columns: [fiscal_day__fiscal_month_num, fiscal_day__fiscal_quarter_start__fiscal_month_num, permits_filed]
+  rows:
+    - [6, 4, 1]
+    - [7, 7, 2]
+    - [8, 7, 2]
+
+- name: self_join_in_filter
+  about: "The short name. Permits filed in January and February."
+  metrics: [permits_filed]
+  where: ["{{ Dimension('fiscal_quarter_start__fiscal_month_num') }} = 7"]
+  columns: [permits_filed]
+  rows:
+    - [4]
+  metricflow_v2:
+    cause: converter
+    about: "The converter doesn't find a dimension by a short name if it takes two joins."

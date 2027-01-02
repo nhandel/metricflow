@@ -1,0 +1,190 @@
+# Filters and time ranges that select days which aren't in the result, e.g. some days of a month. They select the dates of the
+# result, so a metric that looks back still uses earlier rows.
+
+- name: some_days_of_rolling_weeks
+  about: "Each week has the value of its last day in the filter: 3 on February 1, and 2 on February 7. The request on January 30 is before the filter and still counts."
+  metrics: [rolling_7d_cases_311]
+  group_by: [metric_time__week]
+  where: ["{{ TimeDimension('metric_time', 'day') }} >= '2026-01-31' AND {{ TimeDimension('metric_time', 'day') }} <= '2026-02-07'"]
+  columns: [metric_time__week, rolling_7d_cases_311]
+  rows:
+    - [2026-01-26, 3]
+    - [2026-02-02, 2]
+  metricflow_v2:
+    cause: v2_bug
+    about: "v2 leaves out requests before the filter, so January 30 doesn't count. As in rolling_seven_days, it also stops at the last day with a request, February 2."
+    rows:
+      - [2026-01-26, 2]
+      - [2026-02-02, 3]
+
+- name: some_days_of_an_average
+  about: "The average is over the days in the filter: only January 31, then February 1 and 2."
+  metrics: [average_daily_311_backlog]
+  group_by: [metric_time__month]
+  where: ["{{ TimeDimension('metric_time', 'day') }} >= '2026-01-31'"]
+  columns: [metric_time__month, average_daily_311_backlog]
+  rows:
+    - [2026-01-01, 6]
+    - [2026-02-01, 8]
+
+- name: running_total_until_a_day
+  about: "Without a date in the result, the total is the one on the last day."
+  metrics: [all_time_parking_revenue_usd]
+  where: ["{{ TimeDimension('metric_time', 'day') }} <= '2026-02-01'"]
+  columns: [all_time_parking_revenue_usd]
+  rows:
+    - [19.75]
+
+- name: running_total_in_a_time_range
+  about: "The payment on January 30 is before the range and still counts."
+  metrics: [all_time_parking_revenue_usd]
+  time_range: [2026-01-31, 2026-02-01]
+  columns: [all_time_parking_revenue_usd]
+  rows:
+    - [19.75]
+  metricflow_v2:
+    cause: v2_bug
+    about: "v2 leaves out the payment on January 30, though a total of all time has no start."
+    rows:
+      - [9.75]
+
+- name: running_total_of_a_place_until_a_day
+  metrics: [all_time_parking_revenue_usd]
+  where:
+    - "{{ TimeDimension('metric_time', 'day') }} <= '2026-01-31'"
+    - "{{ Dimension('geo__neighborhood__neighborhood_name') }} = 'Mission'"
+  columns: [all_time_parking_revenue_usd]
+  rows:
+    - [10]
+
+- name: running_total_by_place_from_a_day
+  about: "Castro's only payment is on January 31, and its total stays the same in February."
+  metrics: [all_time_parking_revenue_usd]
+  group_by: [metric_time__month, geo__neighborhood__neighborhood_name]
+  where:
+    - "{{ TimeDimension('metric_time', 'day') }} >= '2026-02-01' AND {{ TimeDimension('metric_time', 'day') }} < '2026-02-15'"
+    - "{{ Dimension('geo__neighborhood__neighborhood_name') }} IS NOT NULL"
+  columns: [metric_time__month, geo__neighborhood__neighborhood_name, all_time_parking_revenue_usd]
+  rows:
+    - [2026-02-01, "Castro", 5.5]
+    - [2026-02-01, "Mission", 14.25]
+  metricflow_v2:
+    cause: v2_bug
+    about: "As in running_total_in_a_time_range, v2 leaves out the payments in January, and Castro with them."
+    rows:
+      - [2026-02-01, "Mission", 4.25]
+
+- name: last_snapshot_until_a_day
+  about: "The last day in the filter is February 1, and Castro has no row for it."
+  metrics: [ending_open_311_backlog]
+  group_by: [geo__neighborhood__neighborhood_name]
+  where: ["{{ TimeDimension('metric_time', 'day') }} <= '2026-02-01'"]
+  columns: [geo__neighborhood__neighborhood_name, ending_open_311_backlog]
+  rows:
+    - ["Mission", 4]
+  metricflow_v2:
+    cause: design
+    about: "v2 uses the last day of each place, and that's January 30 for Castro. ehat uses one day for all, unless the metric has `window_groupings`."
+    rows:
+      - ["Castro", 2]
+      - ["Mission", 4]
+
+- name: first_snapshot_of_each_place_from_a_day
+  about: "The first days from January 31 on are January 31 and February 1 in Mission, and February 2 in Castro."
+  metrics: [opening_open_311_backlog_by_geo]
+  group_by: [metric_time__month]
+  where: ["{{ TimeDimension('metric_time', 'day') }} >= '2026-01-31'"]
+  columns: [metric_time__month, opening_open_311_backlog_by_geo]
+  rows:
+    - [2026-01-01, 6]
+    - [2026-02-01, 13]
+
+- name: previous_month_from_a_day
+  about: "March 2 looks back to February 2. The payment on February 1 belongs to March 1."
+  metrics: [parking_revenue_prev_month]
+  group_by: [metric_time__month]
+  where: ["{{ TimeDimension('metric_time', 'day') }} >= '2026-03-02'"]
+  columns: [metric_time__month, parking_revenue_prev_month]
+  rows:
+    - [2026-03-01, 1.25]
+
+- name: start_of_month_on_one_day
+  about: "A day in the filter selects its whole month. By month, that month is also where the metric looks, so this is the total of February."
+  metrics: [parking_revenue_month_start]
+  group_by: [metric_time__month]
+  where: ["{{ TimeDimension('metric_time', 'day') }} = '2026-02-02'"]
+  columns: [metric_time__month, parking_revenue_month_start]
+  rows:
+    - [2026-02-01, 5.5]
+  metricflow_v2:
+    cause: design
+    about: "v2 applies the filter to the payments, and only one of them is on February 2."
+    rows:
+      - [2026-02-01, 1.25]
+
+- name: previous_fiscal_quarter_until_february
+  about: "December 20 is day 81 of its quarter. That's March 22 in the next one, which is after the range, so no month has an earlier permit."
+  metrics: [permits_filed, permits_filed_prev_fiscal_quarter]
+  group_by: [metric_time__month]
+  time_range: [2026-01-01, 2026-02-28]
+  columns: [metric_time__month, permits_filed, permits_filed_prev_fiscal_quarter]
+  rows:
+    - [2026-01-01, 2, null]
+    - [2026-02-01, 2, null]
+  metricflow_v2:
+    cause: converter
+    about: "Shifts by a custom calendar period aren't converted."
+
+- name: previous_fiscal_quarter_of_one_quarter
+  about: "The filter selects a fiscal quarter of the result, so December isn't in it. Its permit still counts for March."
+  metrics: [permits_filed, permits_filed_prev_fiscal_quarter]
+  group_by: [metric_time__month]
+  where: ["{{ TimeDimension('metric_time', 'sf_fiscal_quarter') }} = '2026-01-01'"]
+  columns: [metric_time__month, permits_filed, permits_filed_prev_fiscal_quarter]
+  rows:
+    - [2026-01-01, 2, null]
+    - [2026-02-01, 2, null]
+    - [2026-03-01, null, 1]
+  metricflow_v2:
+    cause: converter
+    about: "Shifts by a custom calendar period aren't converted."
+
+- name: weeks_without_rows_from_a_day
+  about: "The eviction on January 30 is before the filter. Weeks without one are still listed."
+  metrics: [eviction_notices_timespine_filled]
+  group_by: [metric_time__week]
+  where: ["{{ TimeDimension('metric_time', 'day') }} >= '2026-01-31' AND {{ TimeDimension('metric_time', 'day') }} <= '2026-02-10'"]
+  columns: [metric_time__week, eviction_notices_timespine_filled]
+  rows:
+    - [2026-01-26, 1]
+    - [2026-02-02, 0]
+    - [2026-02-09, 0]
+  metricflow_v2:
+    cause: converter
+    about: "As in days_without_rows, weeks without evictions are missing."
+    rows:
+      - [2026-01-26, 1]
+
+- name: conversion_rate_from_a_day
+  about: "The filter selects the day a permit was filed. Only permit_2 is left in January, and it was issued too late. No conversions are empty and not 0, since the metric has no `fill_nulls_with`."
+  metrics: [permit_30d_conversion_rate]
+  group_by: [metric_time__month]
+  where: ["{{ TimeDimension('metric_time', 'day') }} >= '2026-01-12'"]
+  columns: [metric_time__month, permit_30d_conversion_rate]
+  rows:
+    - [2026-01-01, null]
+    - [2026-02-01, 0.5]
+  metricflow_v2:
+    cause: converter
+    about: "Conversion metrics aren't converted."
+
+- name: conversion_rate_in_a_time_range
+  about: "permit_0 was filed in December and issued on January 10, which is after the range and still counts."
+  metrics: [permit_30d_conversion_rate]
+  time_range: [2025-12-01, 2026-01-09]
+  columns: [permit_30d_conversion_rate]
+  rows:
+    - [1]
+  metricflow_v2:
+    cause: converter
+    about: "Conversion metrics aren't converted."

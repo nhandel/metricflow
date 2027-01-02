@@ -1,0 +1,21 @@
+# Semantic models that link to the same table more than once, or to themselves. Each link has a `role`, which is its name in
+# queries, e.g. `origin_station__station_name`. dbt ignores `role`, so the dbt project has a copy of the stations for each of
+# the two links instead. `scripts/export_semantic_manifest.py` uses this file to replace the copies with roles.
+
+# The copies, which aren't in the test manifest.
+remove_semantic_models: [bart_origin_stations, bart_destination_stations]
+
+# The entity that a foreign entity of a semantic model really is. Its name in the dbt project becomes its role. In the other
+# direction, `related_name` is what a station calls these trips, e.g. `EXISTS(origin_station__trips_to)`.
+entity_to_use:
+  bart_od_trips:
+    origin_station: { name: bart_station, related_name: trips_from }
+    destination_station: { name: bart_station, related_name: trips_to }
+  bart_od_trips_hourly:
+    origin_station: { name: bart_station, related_name: hourly_trips_from }
+    destination_station: { name: bart_station, related_name: hourly_trips_to }
+
+# A day links to another day, the first one of its fiscal quarter.
+add_entities:
+  fiscal_calendar:
+    - { name: fiscal_day, role: fiscal_quarter_start, type: foreign, expr: fiscal_quarter_start_date }

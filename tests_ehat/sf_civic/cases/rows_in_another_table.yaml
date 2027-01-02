@@ -1,0 +1,106 @@
+# `EXISTS` and `EACH`, which use the inspections of a permit without counting a permit once for each of them. permit_0 failed
+# an inspection and then passed one. permit_1 passed one. permit_2 was only closed in the office. permit_3 and permit_4 have none.
+
+- name: exists
+  about: "Permits that passed an inspection: permit_0 and permit_1."
+  metrics: [permits_filed, permit_effective_cost_usd]
+  group_by: [metric_time__month]
+  where: ["EXISTS(permit__dbi_inspection_lines WHERE inspection_result = 'PASSED')"]
+  columns: [metric_time__month, permits_filed, permit_effective_cost_usd]
+  rows:
+    - [2025-12-01, 1, 1000.0]
+    - [2026-01-01, 1, 200.0]
+  metricflow_v2:
+    cause: converter
+    about: "MetricFlow v2 has no `EXISTS` and `EACH`."
+
+- name: exists_two_visits
+  about: "permit_0 has two visits, and its value still counts once."
+  metrics: [permit_effective_cost_usd]
+  where: ["EXISTS(permit__dbi_inspection_lines WHERE is_site_visit = 1)"]
+  columns: [permit_effective_cost_usd]
+  rows:
+    - [1200.0]
+  metricflow_v2:
+    cause: converter
+    about: "As in exists."
+
+- name: not_exists
+  about: "permit_3 and permit_4."
+  metrics: [permits_filed]
+  group_by: [permit__permit_status]
+  where: ["NOT EXISTS(permit__dbi_inspection_lines)"]
+  columns: [permit__permit_status, permits_filed]
+  rows:
+    - ["filed", 1]
+    - ["issued", 1]
+  metricflow_v2:
+    cause: v2_refuses
+    about: "MetricFlow v2 reads the name in `EXISTS` as a column, which doesn't exist."
+
+- name: exists_or_field
+  about: "permit_0 is issued and failed one, and permit_3 isn't issued yet."
+  metrics: [permits_filed]
+  group_by: [permit__permit_status]
+  where: ["EXISTS(permit__dbi_inspection_lines WHERE inspection_result = 'FAILED') OR {{ Dimension('permit__permit_status') }} = 'filed'"]
+  columns: [permit__permit_status, permits_filed]
+  rows:
+    - ["filed", 1]
+    - ["issued", 1]
+  metricflow_v2:
+    cause: converter
+    about: "As in exists."
+
+- name: each
+  about: "permit_0 is in two rows. permit_2 has no result, and permit_3 and permit_4 have no inspection."
+  metrics: [permits_filed, permit_effective_cost_usd]
+  group_by: ["EACH(permit__dbi_inspection_lines.inspection_result)"]
+  columns: [each_permit__dbi_inspection_lines__inspection_result, permits_filed, permit_effective_cost_usd]
+  rows:
+    - ["FAILED", 1, 1000.0]
+    - ["PASSED", 2, 1200.0]
+    - [null, 3, 34.5]
+  metricflow_v2:
+    cause: converter
+    about: "As in exists."
+
+- name: each_in_order
+  about: "The filter selects permits with a failed inspection, which is permit_0. Its other result is still there."
+  metrics: [permits_filed]
+  group_by: ["EACH(permit__dbi_inspection_lines.inspection_result)"]
+  where: ["EXISTS(permit__dbi_inspection_lines WHERE inspection_result = 'FAILED')"]
+  order_by: ["-EACH(permit__dbi_inspection_lines.inspection_result)"]
+  columns: [each_permit__dbi_inspection_lines__inspection_result, permits_filed]
+  rows:
+    - ["PASSED", 1]
+    - ["FAILED", 1]
+  metricflow_v2:
+    cause: converter
+    about: "As in exists."
+
+- name: each_with_condition
+  about: "permit_0 has two visits with the same description, and counts once. permit_2 has no visit, so it is in the row without one."
+  metrics: [permits_filed]
+  group_by: [permit__permit_status, "EACH(permit__dbi_inspection_lines.inspection_description WHERE is_site_visit = 1)"]
+  columns: [permit__permit_status, each_permit__dbi_inspection_lines__inspection_description, permits_filed]
+  rows:
+    - ["filed", null, 1]
+    - ["issued", "final", 2]
+    - ["issued", null, 2]
+  metricflow_v2:
+    cause: converter
+    about: "As in exists."
+
+- name: each_of_two_fields
+  about: "The code and the result are of the same inspection. permit_0 has the pairs 110 and FAILED, and 100 and PASSED, but not 110 and PASSED."
+  metrics: [permits_filed]
+  group_by: ["EACH(permit__dbi_inspection_lines.inspection_code)", "EACH(permit__dbi_inspection_lines.inspection_result)"]
+  columns: [each_permit__dbi_inspection_lines__inspection_code, each_permit__dbi_inspection_lines__inspection_result, permits_filed]
+  rows:
+    - ["110", "FAILED", 1]
+    - ["100", "PASSED", 2]
+    - ["500", null, 1]
+    - [null, null, 2]
+  metricflow_v2:
+    cause: converter
+    about: "As in exists."
