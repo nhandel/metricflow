@@ -76,6 +76,37 @@ def _as_saved_query(case: dict[str, Any], saved_queries: dict[str, Any]) -> dict
     }
 
 
+def _with_copies_for_roles(semantic_models: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Replace each role with a copy of the semantic model that it links to, since MetricFlow v2 doesn't know roles.
+
+    For example, `origin_station` becomes an entity with its own copy of the stations.
+    """
+    without_roles = copy.deepcopy(semantic_models)
+    role_to_entity_name: dict[str, str] = {}
+    for semantic_model in without_roles:
+        for entity in semantic_model.get("entities", ()):
+            if "role" in entity:
+                role = entity.pop("role")
+                if role_to_entity_name.setdefault(role, entity["name"]) != entity["name"]:
+                    raise ValueError(f"The role `{role}` is for different entities, so it needs several copies.")
+                entity["name"] = role
+    copies = []
+    for role, entity_name in role_to_entity_name.items():
+        original = next(
+            semantic_model
+            for semantic_model in semantic_models
+            if any(entity["name"] == entity_name and entity["type"] == "primary" for entity in semantic_model.get("entities", ()))
+        )
+        model_copy = {**copy.deepcopy(original), "name": f"{original['name']}_as_{role}", "measures": []}
+        model_copy["entities"] = [
+            {**entity, "name": role} if entity["name"] == entity_name else entity
+            for entity in model_copy["entities"]
+            if "role" not in entity
+        ]
+        copies.append(model_copy)
+    return without_roles + copies
+
+
 def _build_compiler(fragment: dict[str, Any]) -> Compiler:
     with tempfile.TemporaryDirectory() as directory:
         (Path(directory) / "fragment.json").write_text(json.dumps(fragment))
@@ -97,6 +128,7 @@ def compile_cases() -> dict[str, dict[str, str]]:
     cases = [
         case for path in sorted((TEST_DIRECTORY / "cases").glob("*.yaml")) for case in yaml.safe_load(path.read_text())
     ]
+    manifest["semantic_models"] = _with_copies_for_roles(manifest["semantic_models"])
     for item in (*manifest["semantic_models"], *manifest["project_configuration"]["time_spines"]):
         alias = item["node_relation"]["alias"]
         item["node_relation"] = {"alias": alias, "schema_name": SCHEMA, "relation_name": f"{SCHEMA}.{alias}"}

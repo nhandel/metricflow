@@ -50,7 +50,7 @@ semantic_models:
   - name: is_sfo_airport
     type: categorical
 - name: bart_stations
-  description: BART station of a station-hour total.
+  description: A BART station.
   model: ref('dim_bart_stations')
   entities:
   - name: bart_station

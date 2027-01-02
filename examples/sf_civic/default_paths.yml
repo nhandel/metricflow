@@ -3,6 +3,8 @@
 #
 # - Most records have their own location, `geo`. So "the district" is where the record is, not the district of its parcel,
 #   permit or nearest intersection, which can differ. Use the full name for those, e.g. `parcel__supervisor_district`.
+# - In the same way, the fiscal quarter is that of the day by which the metric counts a record, `fiscal_day`. That's e.g. the
+#   day a permit was issued, not the day it was filed.
 # - Housing completions and tax rolls have no block. They get it, and the districts that depend on it, from their parcel.
 # - State and federal districts are drawn from voting precincts, so a place gets them from its voting precinct.
 # - There is no default if each answer is a different question, e.g. the district where a BART trip started or ended.
@@ -42,6 +44,7 @@ semantic_models:
         ]
   dbi_inspection_lines:
     default_path_to:
+      fiscal_day: [fiscal_quarter_start]
       geo:
         [
           assembly_district, block, board_of_equalization_district, congressional_district, election_precinct,
@@ -49,6 +52,7 @@ semantic_models:
         ]
   dbi_violations:
     default_path_to:
+      fiscal_day: [fiscal_quarter_start]
       geo:
         [
           assembly_district, block, board_of_equalization_district, congressional_district, election_precinct,
@@ -56,6 +60,7 @@ semantic_models:
         ]
   development_pipeline:
     default_path_to:
+      fiscal_day: [fiscal_quarter_start]
       geo:
         [
           assembly_district, block, board_of_equalization_district, congressional_district, election_precinct,
@@ -70,6 +75,7 @@ semantic_models:
     no_default_path_to: [city_department]
   housing_production:
     default_path_to:
+      fiscal_day: [fiscal_quarter_start]
       geo: [neighborhood, precinct, supervisor_district]
       parcel:
         [
@@ -97,6 +103,7 @@ semantic_models:
         ]
   permit_inspection_funnel:
     default_path_to:
+      fiscal_day: [fiscal_quarter_start]
       geo:
         [
           assembly_district, block, board_of_equalization_district, congressional_district, election_precinct,
@@ -104,9 +111,11 @@ semantic_models:
         ]
   permit_issuance_events:
     default_path_to:
+      fiscal_day: [fiscal_quarter_start]
       permit: [block, election_precinct, geo, neighborhood, precinct, supervisor_district]
   permit_issuances_cov_ext:
     default_path_to:
+      fiscal_day: [fiscal_quarter_start]
       geo:
         [
           assembly_district, block, board_of_equalization_district, congressional_district, election_precinct,
