@@ -579,6 +579,10 @@ def test_partition_from_another_column_of_the_same_table() -> None:
     connection = _database(create_visits)
     assert _query(compiler, connection, ["visits"], ["customer__plan"]) == [("a", 1)]
     assert _run(compiler, connection) == []
+    (check,) = _find(data_checks(compiler), DataCheckKind.UNMATCHED_FOREIGN_KEY, "visits", "customer")
+    assert check.description == (
+        "Each `customer_id` in main.visits is the `customer_id` of a row in main.visits, and its `snapshot_day` is the `ds`."
+    )
     connection = _database(create_visits, "UPDATE visits SET snapshot_day = '2026-01-06'")
     assert _query(compiler, connection, ["visits"], ["customer__plan"]) == [(None, 1)]
     assert _run(compiler, connection) == [

@@ -637,8 +637,10 @@ class _DataCheckBuilder:
                 MetricTimeDimensionTransformNode.create(left.read_node, TimeDimensionReference(date.name))
             )
             words, rows = f" that is valid at `{left.get_expr(date.name)}`", date.describe_rows(left.relation)
+        # The same partition can have another expression in each table.
         words += "".join(
-            f" and has the same `{right.get_expr(spec.element_name)}`" for spec in self._get_partitions(left, right)
+            f", and its `{right.get_expr(spec.element_name)}` is the `{left.get_expr(spec.element_name)}`"
+            for spec in self._get_partitions(left, right)
         )
         specs = left.data_set.instance_set.spec_set, right.data_set.instance_set.spec_set
         sql_join = SqlPlanJoinBuilder.make_base_output_join_description(

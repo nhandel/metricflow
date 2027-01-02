@@ -130,7 +130,7 @@ fail No two rows of main.customers have the same `customer_id`. [(1, 2)]
 These aren't checked:
 
 - Days that are missing in a calendar. Metrics with an `offset_window` or `offset_to_grain`, cumulative metrics and
-  `join_to_timespine` need every day, and leave out the numbers of a missing one.
+  `join_to_timespine` look up dates there, so a missing day can leave out rows or change a number.
 - Foreign keys that are NULL, as that often means that there is none, and a `primary_entity`, as it has no column.
 - The dates and partitions of a longer path. If an order gets the tier of its customer through `customers`, the check looks the
   tier up at the dates of the metrics about customers, or at any date if there are none, and not at the date of the order. In
