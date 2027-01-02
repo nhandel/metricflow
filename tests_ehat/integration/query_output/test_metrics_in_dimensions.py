@@ -521,6 +521,18 @@ def test_value_for_each_customer(engine: EhatEngine, it_helpers: IntegrationTest
                 (None, None, 2, 80),
             ),
         ),
+        # Here, the rows are the customers, which have a column with the name of each input.
+        (
+            ("customers",),
+            ("customer__tier", "customer__tier_text"),
+            (),
+            (
+                ("eu tier", "eu big", 1),
+                ("eu tier", "eu small", 1),
+                ("us tier", "us big", 1),
+                ("us tier", "us small", 1),
+            ),
+        ),
         # Without a metric, the customers are the ones to list.
         ((), (_GROUP,), (), (("big",), ("small",))),
         ((), ("seller__customer_group",), (), (("big",), ("small",))),
@@ -634,6 +646,29 @@ def test_listed_names(engine: EhatEngine) -> None:
     for name in (_GROUP, "seller__customer_group", "store__store_size", "manager__pay_group"):
         if name not in names_without_metrics:
             pytest.fail(f"Expected {name} in {sorted(names_without_metrics)}")
+
+
+def test_other_paths() -> None:
+    """The other ways to get to a store are found, also if no semantic model has a row for each store."""
+    yaml = _MANIFEST_YAML.replace("$schema", "shop")
+    for old, new in (
+        (
+            "    - {name: order, type: foreign, expr: order_id}\n",
+            "    - {name: order, type: foreign, expr: order_id, default_path_to: [store, customer]}\n"
+            "    - {name: visit, type: foreign, expr: visit_id}\n",
+        ),
+        (
+            "    - {name: visit, type: primary, expr: visit_id}\n",
+            "    - {name: visit, type: primary, expr: visit_id}\n    - {name: store, type: foreign, expr: page}\n",
+        ),
+    ):
+        yaml = yaml.replace(old, new)
+    manifest = parse_yaml_files_to_validation_ready_semantic_manifest(
+        [YamlConfigFile(filepath="shop.yaml", contents=yaml)]
+    ).semantic_manifest
+    (paths,) = EhatCompiler(manifest, SqlEngine.DUCKDB).compile(("refunded",), ("store__store_size",)).other_paths
+    if (paths.full_name, paths.other_full_names) != ("order__store__store_size", ("visit__store__store_size",)):
+        pytest.fail(f"Got {paths}")
 
 
 def test_without_list_of_stores(engine: EhatEngine) -> None:

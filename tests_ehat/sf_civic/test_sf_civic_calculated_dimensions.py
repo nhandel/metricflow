@@ -556,6 +556,98 @@ def test_invalid_top_level_dimension(
     assert any(text.startswith(start) and message in text for text in messages), messages
 
 
+@pytest.mark.parametrize(
+    "settings, message",
+    (
+        ({"metrics": ["permit_cost"]}, "There is no metric `permit_cost`."),
+        ({"metrics": ["area_sq_miles"]}, "It's a dimension, so list it in `dimensions`."),
+        ({"dimensions": ["permits_filed"]}, "`permits_filed` is a metric and not a dimension of `neighborhood`."),
+        ({"dimensions": ["permits_filed"], "metrics": ["permits_filed"]}, "is in `dimensions` and in `metrics`"),
+        ({"metrics": ["permits_filed", "permits_filed"]}, "`permits_filed` is more than once in `metrics`"),
+        ({"metrics": ["mtd_parking_revenue_usd"]}, "as it is a cumulative metric, which needs a date"),
+        ({"metrics": ["permit_30d_conversions_same_geo"]}, "as it is a conversion metric, which needs a date"),
+        ({"metrics": ["parking_revenue_prev_month"]}, "as it uses `parking_revenue_usd` with an `offset_window`"),
+        ({"metrics": ["parking_revenue_month_start"]}, "as it uses `parking_revenue_usd` with an `offset_to_grain`"),
+        # The area is a total of all days.
+        ({"metrics": ["crashes_per_sq_mile"]}, "`crashes_per_sq_mile` uses `neighborhood_area_sq_miles`."),
+        ({"metrics": ["edge_event_count"]}, "There is no path from `edge_event_count` to `neighborhood`."),
+        (
+            {"metrics": ["bart_hourly_selected_pair_trips"]},
+            "`bart_hourly_selected_pair_trips` has no default path to `neighborhood`.",
+        ),
+        (
+            {"metrics": ["filtered_permits"]},
+            "Its value depends on itself: `neighborhood__some_value` uses `filtered_permits`, which uses "
+            "`neighborhood__some_value`.",
+        ),
+        # This one has a metric in its filter.
+        ({"metrics": ["high_volume_geo_crashes"]}, None),
+    ),
+)
+def test_invalid_metric_of_top_level_dimension(
+    sf_civic_manifest: PydanticSemanticManifest, settings: Mapping[str, Sequence[str]], message: Optional[str]
+) -> None:
+    """The metric has to have one value for each neighborhood, without a date."""
+    manifest = sf_civic_manifest.copy(deep=True)
+    (permits_filed,) = (metric for metric in manifest.metrics if metric.name == "permits_filed")
+    metric_filter = PydanticWhereFilterIntersection(
+        where_filters=[
+            PydanticWhereFilter(where_sql_template="{{ Dimension('geo__neighborhood__some_value') }} IS NULL")
+        ]
+    )
+    manifest.metrics = [
+        *manifest.metrics,
+        permits_filed.copy(deep=True, update={"name": "filtered_permits", "label": None, "filter": metric_filter}),
+    ]
+    definition = {
+        "name": "some_value",
+        "entity": "neighborhood",
+        "type": "categorical",
+        "expr": next(iter(settings.values()))[0],
+        **settings,
+    }
+    manifest.dimensions = [*manifest.dimensions, PydanticTopLevelDimension.parse_obj(definition)]
+    messages = [
+        issue.message
+        for issue in TopLevelDimensionRule.validate_manifest(manifest)
+        if issue.level is ValidationIssueLevel.ERROR
+    ]
+    if message is None:
+        assert messages == []
+        return
+    assert any(message in text for text in messages), messages
+
+
+@pytest.mark.parametrize(
+    "table_name, date_column, metric_name, full_rebuild_required",
+    (
+        # A crash doesn't change the cost of the permits in its neighborhood.
+        ("fct_traffic_crashes", "collision_date", "traffic_crashes", False),
+        ("fct_building_permits", "filed_date", "traffic_crashes", True),
+        ("fct_building_permits", "filed_date", "permits_filed", True),
+    ),
+)
+def test_changed_rows_of_metric(
+    sf_civic_manifest: PydanticSemanticManifest,
+    table_name: str,
+    date_column: str,
+    metric_name: str,
+    full_rebuild_required: bool,
+) -> None:
+    """A new permit can move the crashes and permits of any month to another group."""
+    manifest = sf_civic_manifest.copy(deep=True)
+    group_by = ["TimeDimension('metric_time', 'month')", "Dimension('geo__neighborhood__building_activity')"]
+    manifest.saved_queries.append(
+        PydanticSavedQuery(
+            name="by_month", query_params=PydanticSavedQueryQueryParams(metrics=[metric_name], group_by=group_by)
+        )
+    )
+    schema_name = manifest.semantic_models[0].node_relation.schema_name
+    changed_dates = ChangedDates(f"{schema_name}.{table_name}", date_column, ("2026-01-30",))
+    result = EhatCompiler(manifest, SqlEngine.DUCKDB).map_affected_buckets("by_month", (changed_dates,))
+    assert result.full_rebuild_required is full_rebuild_required
+
+
 def test_table_of_an_input_adds_no_rows(
     ddl_sql_client: SqlClient, sf_civic_engine: EhatEngine, sf_civic_manifest: PydanticSemanticManifest
 ) -> None:
