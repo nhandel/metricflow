@@ -147,55 +147,41 @@ class MetricInputChecker:
             if walk.is_complete:
                 continue
             used_by = f", which `{metric_name}` uses," if name != metric_name else ""
-            description = self._describe_missing_default(entity_name, walk)
-            if description is None:
+            if len(self._join_path_lookup.find_steps(place).get(entity_name, ())) == 0:
                 yield (
                     f"There is no path from `{name}`{used_by} to `{entity_name}` in {MAX_JOIN_HOPS} joins. Its semantic model "
                     f"is `{aggregation_params.semantic_model}`."
                 )
             else:
                 yield (
-                    f"`{name}`{used_by} has no default path to `{entity_name}` with at most {MAX_JOIN_HOPS} joins in total. "
-                    f"{description}"
+                    f"`{name}`{used_by} has no default path to `{entity_name}`. These entities lead to it. "
+                    f"{' '.join(self._describe_places(entity_name, walk, metric.default_paths))} It needs one default path with "
+                    f"at most {MAX_JOIN_HOPS} joins. Set it with `default_path_to` in a semantic model, or with `default_paths` "
+                    f"in the metric."
                 )
 
-    def _describe_missing_default(self, entity_name: str, walk: JoinPathWalk) -> Optional[str]:
-        """Say which entities can lead on where the default path ends, or return None if there is no path at all."""
-        steps_at_places = [
-            sorted(self._join_path_lookup.find_steps(place).get(entity_name, ())) for place in walk.places
-        ]
-        if not steps_at_places[0]:
-            return None
-        # It ends at the last place if there's no default. If the path is too long, it's the last place with a choice.
-        index = next(
-            (
-                index
-                for index, steps in reversed(tuple(enumerate(steps_at_places)))
-                if len(steps) > 1 or (len(steps) == 1 and index == len(walk.entity_names))
-            ),
-            0,
-        )
-        place, steps = walk.places[index], steps_at_places[index]
-        models = self._join_path_lookup.get_models(place)
-        defaults = [
-            f"`{entity.reference.element_name}` in semantic model `{model.name}`"
-            for model, entity in self._join_path_lookup.get_entities(place)
-            if entity_name in entity.default_path_to
-        ]
-        models_without_default = [f"`{model.name}`" for model in models if entity_name in model.no_default_path_to]
-        previous_names = ", ".join(f"`{name}`" for name in walk.entity_names[:index])
-        sentences = (
-            f"{f'After {previous_names}' if index > 0 else f'From semantic model `{models[0].name}`'}, these entities can lead "
-            f"to it: {', '.join(f'`{step}`' for step in steps)}.",
-            f"There is a `default_path_to` for it at {' and '.join(defaults)}." if defaults else "",
-            f"It's in `no_default_path_to` of {' and '.join(models_without_default)}."
-            if models_without_default
-            else "",
-            # A metric can only choose at its own semantic model, and only if there is a choice.
-            f"Exactly one has to be the default, with `default_path_to` in a semantic model"
-            f"{' or `default_paths` in the metric' if index == 0 and len(steps) > 1 else ''}.",
-        )
-        return " ".join(sentence for sentence in sentences if sentence)
+    def _describe_places(self, entity_name: str, walk: JoinPathWalk, default_paths: Mapping[str, str]) -> Iterable[str]:
+        """For each place with a choice, and the last one, e.g. return "After `sale`: `bill`, `cart` (default)."."""
+        for index, place in enumerate(walk.places):
+            steps = sorted(self._join_path_lookup.find_steps(place).get(entity_name, ()))
+            if len(steps) == 0 or (len(steps) == 1 and index < len(walk.places) - 1):
+                continue
+            defaults = self._join_path_lookup.get_declared_steps(place, entity_name)
+            if index == 0 and entity_name in default_paths:
+                defaults = frozenset((default_paths[entity_name],))
+            models = self._join_path_lookup.get_models(place)
+            names_without_default = [f"`{model.name}`" for model in models if entity_name in model.no_default_path_to]
+            yield (
+                (f"After {', '.join(f'`{name}`' for name in walk.entity_names[:index])}" if index > 0 else "")
+                + (f"In semantic model `{models[0].name}`" if index == 0 else "")
+                + f": {', '.join(f'`{step}`' + (' (default)' if step in defaults else '') for step in steps)}"
+                + (
+                    f", with `no_default_path_to` in {', '.join(names_without_default)}"
+                    if names_without_default
+                    else ""
+                )
+                + "."
+            )
 
     def _get_used(self, definition: _Definition) -> Sequence[_Definition]:
         """Return the metrics and top-level dimensions that the definition uses itself."""

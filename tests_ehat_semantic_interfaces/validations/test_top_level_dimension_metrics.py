@@ -278,10 +278,9 @@ _GROUP = "`customer__customer_group`"
         (
             _define("net_revenue"),
             [
-                "`paid`, which `net_revenue` uses, has no default path to `customer` with at most 2 joins in total. From "
-                "semantic model `payments`, these entities can lead to it: `account`, `order`. It's in `no_default_path_to` of "
-                "`payments`. Exactly one has to be the default, with `default_path_to` in a semantic model or `default_paths` in "
-                "the metric."
+                "`paid`, which `net_revenue` uses, has no default path to `customer`. These entities lead to it. In semantic "
+                "model `payments`: `account`, `order`, with `no_default_path_to` in `payments`. It needs one default path with "
+                "at most 2 joins. Set it with `default_path_to` in a semantic model, or with `default_paths` in the metric."
             ],
         ),
     ),
@@ -368,32 +367,87 @@ semantic_model:
 )
 
 
+_BILL_AS_DEFAULT = (
+    ("expr: cart_id, default_path_to: [customer]}", "expr: cart_id}"),
+    ("expr: bill_id}\n---", "expr: bill_id, default_path_to: [customer]}\n---"),
+)
+# Both ways from a cart to the customer need a third join. The one through the bill has two.
+_MODELS_WITH_LONG_CHOICE = (
+    _MODELS_WITH_LONG_DEFAULT.replace(
+        "    - {name: basket, type: foreign, expr: basket_id}\n",
+        "    - {name: basket, type: foreign, expr: basket_id, default_path_to: [customer]}\n"
+        "    - {name: parcel, type: foreign, expr: parcel_id}\n",
+    ).replace("[cart, bill, basket, customer]", "[cart, bill, basket, parcel, customer]")
+    + """---
+semantic_model:
+  name: parcels
+  node_relation: {schema_name: shop, alias: parcels}
+  entities:
+    - {name: parcel, type: primary, expr: parcel_id}
+    - {name: customer, type: foreign, expr: customer_id}
+"""
+)
+# A sale has the customer after the account. In another table, it also has an address, which needs one join too many from the
+# sales themselves. So `no_default_path_to` is only useful for metrics that need a sale first.
+_MODELS_WITH_SECOND_TABLE = """---
+semantic_model:
+  name: sales
+  node_relation: {schema_name: shop, alias: sales}
+  defaults: {agg_time_dimension: sold_at}
+  no_default_path_to: [customer]
+  entities:
+    - {name: sale, type: primary, expr: sale_id}
+    - {name: account, type: foreign, expr: account_id}
+  dimensions:
+    - {name: sold_at, type: time, type_params: {time_granularity: day}}
+---
+semantic_model:
+  name: assignments
+  node_relation: {schema_name: shop, alias: assignments}
+  entities:
+    - {name: sale, type: primary, expr: sale_id}
+    - {name: address, type: foreign, expr: address_id}
+---
+semantic_model:
+  name: addresses
+  node_relation: {schema_name: shop, alias: addresses}
+  entities:
+    - {name: address, type: primary, expr: address_id}
+    - {name: area, type: foreign, expr: area_id}
+---
+semantic_model:
+  name: areas
+  node_relation: {schema_name: shop, alias: areas}
+  entities:
+    - {name: area, type: primary, expr: area_id}
+    - {name: customer, type: foreign, expr: customer_id}
+---
+semantic_model:
+  name: refunds
+  node_relation: {schema_name: shop, alias: refunds}
+  entities:
+    - {name: refund, type: primary, expr: refund_id}
+    - {name: sale, type: foreign, expr: sale_id}
+"""
+
+
 @pytest.mark.parametrize(
-    "models_yaml, model_name, expected_text, changes",
+    "models_yaml, model_name, expected_places, changes",
     (
         # Two roles without a default.
-        (
-            _MODELS_WITH_PATHS,
-            "refunds",
-            "After `sale`, these entities can lead to it: `agent`, `buyer`. Exactly one has to be the default, with "
-            "`default_path_to` in a semantic model.",
-            ((_BUYER, _DEFAULT_BUYER),),
-        ),
-        # The first step has a default, and the next one doesn't.
+        (_MODELS_WITH_PATHS, "refunds", "After `sale`: `agent`, `buyer`.", ((_BUYER, _DEFAULT_BUYER),)),
+        # The first place has a default, and the next one doesn't.
         (
             _MODELS_WITH_PATHS,
             "exchanges",
-            "After `sale`, these entities can lead to it: `agent`, `buyer`. Exactly one has to be the default, with "
-            "`default_path_to` in a semantic model.",
+            "In semantic model `exchanges`: `new_sale`, `sale` (default). After `sale`: `agent`, `buyer`.",
             ((_AGENT, _DEFAULT_AGENT),),
         ),
         # Two semantic models have a different default for the same row.
         (
             _MODELS_THAT_DISAGREE,
             "refunds",
-            "After `sale`, these entities can lead to it: `agent`, `buyer`. There is a `default_path_to` for it at `agent` in "
-            "semantic model `sale_details` and `buyer` in semantic model `sales`. Exactly one has to be the default, with "
-            "`default_path_to` in a semantic model.",
+            "After `sale`: `agent` (default), `buyer` (default).",
             ((_DEFAULT_AGENT, _AGENT),),
         ),
         (
@@ -401,68 +455,90 @@ semantic_model:
                 "  primary_entity: sale_detail\n", "  primary_entity: sale_detail\n  no_default_path_to: [customer]\n"
             ).replace(_DEFAULT_AGENT, _AGENT),
             "refunds",
-            "After `sale`, these entities can lead to it: `agent`, `buyer`. There is a `default_path_to` for it at `buyer` in "
-            "semantic model `sales`. It's in `no_default_path_to` of `sale_details`. Exactly one has to be the default, with "
-            "`default_path_to` in a semantic model.",
+            "After `sale`: `agent`, `buyer` (default), with `no_default_path_to` in `sale_details`.",
             (("  primary_entity: sale_detail\n  no_default_path_to: [customer]\n", "  primary_entity: sale_detail\n"),),
         ),
         # The default needs a third join. The other path has two.
         (
             _MODELS_WITH_LONG_DEFAULT,
             "refunds",
-            "After `sale`, these entities can lead to it: `bill`, `cart`. There is a `default_path_to` for it at `cart` in "
-            "semantic model `sales`. Exactly one has to be the default, with `default_path_to` in a semantic model.",
-            (
-                (", default_path_to: [customer]}", "}"),
-                ("expr: bill_id}\n---", "expr: bill_id, default_path_to: [customer]}\n---"),
-            ),
+            "After `sale`: `bill`, `cart` (default). After `sale`, `cart`: `basket`.",
+            _BILL_AS_DEFAULT,
+        ),
+        # Here, the default that is too long has another choice, and that one can't help.
+        (
+            _MODELS_WITH_LONG_CHOICE,
+            "refunds",
+            "After `sale`: `bill`, `cart` (default). After `sale`, `cart`: `basket` (default), `parcel`.",
+            _BILL_AS_DEFAULT,
+        ),
+        (
+            _MODELS_WITH_LONG_CHOICE.replace("expr: basket_id, default_path_to: [customer]}", "expr: basket_id}"),
+            "refunds",
+            "After `sale`: `bill`, `cart` (default). After `sale`, `cart`: `basket`, `parcel`.",
+            _BILL_AS_DEFAULT,
+        ),
+        # The metric chooses the first place, and not the next one.
+        (
+            _MODELS_WITH_PATHS,
+            "exchanges",
+            "In semantic model `exchanges`: `new_sale` (default), `sale`. After `new_sale`: `agent`, `buyer`.",
+            ((_AGENT, _DEFAULT_AGENT),),
         ),
         # `no_default_path_to`, at the semantic model of the metric and after an entity.
         (
             _MODELS_WITH_PATHS,
             "payments",
-            "From semantic model `payments`, these entities can lead to it: `account`, `order`. It's in `no_default_path_to` of "
-            "`payments`. Exactly one has to be the default, with `default_path_to` in a semantic model or `default_paths` in "
-            "the metric.",
+            "In semantic model `payments`: `account`, `order`, with `no_default_path_to` in `payments`.",
             (("  # default_paths\n", "  default_paths: {customer: order}\n"),),
         ),
         (
             _MODELS_WITH_PATHS,
             "disputes",
-            "After `payment`, these entities can lead to it: `account`, `order`. It's in `no_default_path_to` of `payments`. "
-            "Exactly one has to be the default, with `default_path_to` in a semantic model.",
+            "After `payment`: `account`, `order`, with `no_default_path_to` in `payments`.",
             (
                 ("  no_default_path_to: [customer]\n", ""),
                 ("expr: account_id}\n  dimensions:", "expr: account_id, default_path_to: [customer]}\n  dimensions:"),
             ),
         ),
-        # A role needs a default, also if it's the only entity.
+        # There is only one way from the sales, so it's the default without `no_default_path_to`.
+        (
+            _MODELS_WITH_SECOND_TABLE,
+            "sales",
+            "In semantic model `sales`: `account`, with `no_default_path_to` in `sales`.",
+            (("sold_at}\n  no_default_path_to: [customer]\n", "sold_at}\n"),),
+        ),
+        # A role needs a default, also if it's the only entity. That can be in the metric, too.
         (
             _MODELS_WITH_PATHS.replace(f"    - {_AGENT}\n", "").replace(
                 "[buyer, agent, customer]", "[buyer, customer]"
             ),
             "refunds",
-            "After `sale`, these entities can lead to it: `buyer`. Exactly one has to be the default, with `default_path_to` in "
-            "a semantic model.",
+            "After `sale`: `buyer`.",
             ((_BUYER, _DEFAULT_BUYER),),
         ),
         (
             _MODELS_WITH_PATHS,
             "gifts",
-            "From semantic model `gifts`, these entities can lead to it: `receiver`. Exactly one has to be the default, with "
-            "`default_path_to` in a semantic model.",
-            (("expr: receiver_id}", "expr: receiver_id, default_path_to: [customer]}"),),
+            "In semantic model `gifts`: `receiver`.",
+            (("  # default_paths\n", "  default_paths: {customer: receiver}\n"),),
         ),
     ),
 )
 def test_missing_default(
-    models_yaml: str, model_name: str, expected_text: str, changes: Sequence[tuple[str, str]]
+    models_yaml: str, model_name: str, expected_places: str, changes: Sequence[tuple[str, str]]
 ) -> None:
-    """The text says which entities there are and which defaults. With exactly one default, the manifest is valid."""
-    yaml = _MODELS + models_yaml + _simple_metric("total", model_name, "  # default_paths\n") + _define("total")
+    """The text has the entities and the defaults at each place. With one default path, the manifest is valid."""
+    default_paths = (
+        "  default_paths: {customer: new_sale}\n"
+        if "`new_sale` (default)" in expected_places
+        else "  # default_paths\n"
+    )
+    yaml = _MODELS + models_yaml + _simple_metric("total", model_name, default_paths) + _define("total")
     assert _find_messages(_build(yaml), ValidationIssueLevel.ERROR) == [
-        "The dimension `customer_group` isn't valid. `total` has no default path to `customer` with at most 2 joins in total. "
-        f"{expected_text}"
+        "The dimension `customer_group` isn't valid. `total` has no default path to `customer`. These entities lead to it. "
+        f"{expected_places} It needs one default path with at most 2 joins. Set it with `default_path_to` in a semantic model, or "
+        "with `default_paths` in the metric."
     ]
     for old, new in changes:
         assert old in yaml

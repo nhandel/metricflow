@@ -18,13 +18,20 @@ class TopLevelDimensionLookup:
 
     def __init__(self, semantic_manifest: SemanticManifest) -> None:  # noqa: D107
         entity_name_to_query_names: defaultdict[str, set[str]] = defaultdict(set)
+        roles = {
+            entity.role for semantic_model in semantic_manifest.semantic_models for entity in semantic_model.entities
+        }
         for semantic_model in semantic_manifest.semantic_models:
             for entity in semantic_model.entities:
                 entity_name_to_query_names[entity.name].add(entity.reference.element_name)
         query_name_to_dimensions: defaultdict[str, list[TopLevelDimension]] = defaultdict(list)
         for dimension in semantic_manifest.dimensions:
-            # The entity's own name also works if there are only roles, and one of them is the default for it.
-            for query_name in sorted({dimension.entity, *entity_name_to_query_names[dimension.entity]}):
+            query_names = set(entity_name_to_query_names[dimension.entity])
+            # The entity's own name also works if there are only roles, and one of them is the default for it. But if it's a role
+            # as well, that can be of another entity, e.g. a `location` with the role `store`.
+            if dimension.entity not in roles:
+                query_names.add(dimension.entity)
+            for query_name in sorted(query_names):
                 query_name_to_dimensions[query_name].append(dimension)
         self._query_name_to_dimensions: Mapping[str, Sequence[TopLevelDimension]] = dict(query_name_to_dimensions)
         self._entity_name_to_query_names: Mapping[str, AbstractSet[str]] = dict(entity_name_to_query_names)

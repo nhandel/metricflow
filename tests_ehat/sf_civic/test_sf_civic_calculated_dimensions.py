@@ -650,9 +650,10 @@ def test_missing_default_path_of_metric(sf_civic_manifest: PydanticSemanticManif
     manifest.dimensions = [PydanticTopLevelDimension.parse_obj(definition)]
     messages = [issue.message for issue in TopLevelDimensionRule.validate_manifest(manifest)]
     assert messages == [
-        "The dimension `some_value` isn't valid. `issuances` has no default path to `neighborhood` with at most 2 joins in "
-        "total. After `permit`, these entities can lead to it: `geo`, `parcel`. It's in `no_default_path_to` of "
-        "`building_permits`. Exactly one has to be the default, with `default_path_to` in a semantic model."
+        "The dimension `some_value` isn't valid. `issuances` has no default path to `neighborhood`. These entities lead to it. In "
+        "semantic model `permit_issuance_events`: `parcel`, `permit` (default). After `permit`: `geo`, `parcel`, with "
+        "`no_default_path_to` in `building_permits`. It needs one default path with at most 2 joins. Set it with "
+        "`default_path_to` in a semantic model, or with `default_paths` in the metric."
     ]
 
 

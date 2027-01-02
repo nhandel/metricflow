@@ -71,6 +71,8 @@ _TABLES: Mapping[str, str] = {
         (4, 9, 'home', TIMESTAMP '2020-01-03'),
         (5, NULL, 'shop', TIMESTAMP '2020-01-03')
     ) AS t (visit_id, customer_id, page, visited_at)""",
+    # The last one isn't a store.
+    "md_locations": """(VALUES ('s1', 'north'), ('s2', 'south'), ('s77', 'west')) AS t (location_id, area)""",
     "md_refunds": """(VALUES (1, 2, 5), (2, 3, 40), (3, 4, 1)) AS t (refund_id, order_id, amount)""",
     "md_notes": """(VALUES (1, 1), (2, 3), (3, 3), (4, NULL)) AS t (note_id, refund_id)""",
     "md_employees": """(VALUES
@@ -726,11 +728,15 @@ def test_role_without_semantic_model(engine: EhatEngine, it_helpers: Integration
         _check_rows(other_engine, it_helpers.sql_client, ("orders",), (), expected_rows, (name,))
 
 
+_DEFAULT_PICKUP_STORE = (
+    "    - {name: store, role: pickup_store, type: foreign, expr: store_id, default_path_to: [store]}\n"
+)
+
+
 def test_default_role_without_entity(engine: EhatEngine, it_helpers: IntegrationTestHelpers) -> None:
     """`store` is another name for the `pickup_store`, which is the only store of an order. There is no plain `store`."""
     store = "    - {name: store, type: foreign, expr: store_id}\n"
-    pickup_store = "    - {name: store, role: pickup_store, type: foreign, expr: store_id, default_path_to: [store]}\n"
-    other_engine = _create_valid_engine(it_helpers, _MANIFEST_YAML.replace(store, pickup_store))
+    other_engine = _create_valid_engine(it_helpers, _MANIFEST_YAML.replace(store, _DEFAULT_PICKUP_STORE))
     is_large = "{{ Dimension('store__store_size') }} = 'large'"
     for metric_name, name, where, expected_rows in (
         ("orders", "pickup_store__store_size", (), (("large", 2), ("small", 3))),
@@ -745,6 +751,53 @@ def test_default_role_without_entity(engine: EhatEngine, it_helpers: Integration
     names = {dimension.dunder_name for dimension in other_engine.list_dimensions()}
     if "pickup_store__store_size" not in names or "store__store_size" in names:
         pytest.fail(f"Got {sorted(names)}")
+
+
+def test_role_with_the_name_of_another_entity(engine: EhatEngine, it_helpers: IntegrationTestHelpers) -> None:
+    """For a visit, `store` is a location, and that one doesn't have the size of a store.
+
+    There is one visit at location s1, two at s2, one at s77, and one without a location.
+    """
+    store = "    - {name: store, type: foreign, expr: store_id}\n"
+    visit = "    - {name: visit, type: primary, expr: visit_id}\n"
+    location_expr = "CASE visit_id WHEN 1 THEN 's1' WHEN 2 THEN 's2' WHEN 3 THEN 's2' WHEN 4 THEN 's77' END"
+    locations_yaml = """---
+semantic_model:
+  name: locations
+  node_relation: {schema_name: $schema, alias: md_locations}
+  entities:
+    - {name: location, type: primary, expr: location_id}
+  dimensions:
+    - {name: area, type: categorical}
+"""
+    other_engine = _create_valid_engine(
+        it_helpers,
+        _MANIFEST_YAML.replace(store, _DEFAULT_PICKUP_STORE).replace(
+            visit, f'{visit}    - {{name: location, role: store, type: foreign, expr: "{location_expr}"}}\n'
+        )
+        + locations_yaml,
+    )
+    is_large = "{{ Dimension('$name') }} = 'large'"
+    for metric_name, name, where, expected_rows in (
+        ("visits", "store__area", (), (("north", 1), ("south", 2), ("west", 1), (None, 1))),
+        ("orders", "pickup_store__store_size", (), (("large", 2), ("small", 3))),
+        ("orders", "pickup_store", (is_large.replace("$name", "pickup_store__store_size"),), (("s2", 2),)),
+        ("refunded", "order__pickup_store__store_size", (), (("large", 41), ("small", 5))),
+    ):
+        _check_rows(other_engine, it_helpers.sql_client, (metric_name,), where, expected_rows, (name,))
+
+    # For an order, `store` still is the `pickup_store`. But the name can mean two things now, so the dimension needs the role.
+    for metric_name in ("visits", "orders", "refunded"):
+        for group_by_names, where in (
+            (("store__store_size",), ()),
+            ((), (is_large.replace("$name", "store__store_size"),)),
+        ):
+            with pytest.raises((InvalidQueryException, UnableToSatisfyQueryError)):
+                other_engine.explain(
+                    EhatQueryRequest.create(
+                        metric_names=(metric_name,), group_by_names=group_by_names, where_constraints=where
+                    )
+                )
 
 
 def test_other_paths() -> None:
