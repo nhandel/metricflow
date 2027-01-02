@@ -492,6 +492,19 @@ def test_value_for_each_customer(engine: EhatEngine, it_helpers: IntegrationTest
                 (_DAY_3, "basic big", 1),
             ),
         ),
+        # The size of the store only needs the key, which has to be there on each day that an order counts for.
+        (
+            ("orders_last_2_days",),
+            ("metric_time__day", "customer__level", "store__store_size"),
+            (_BEFORE_JANUARY_4, "{{ Dimension('customer__level') }} IS NOT NULL"),
+            (
+                (_DAY_1, "basic", "small", 1),
+                (_DAY_2, "plus", "small", 2),
+                (_DAY_2, "basic", "large", 1),
+                (_DAY_3, "plus", "small", 1),
+                (_DAY_3, "basic", "large", 1),
+            ),
+        ),
         (("revenue",), (_GROUP,), ("{{ Dimension('order__status') }} = 'paid'",), (("big", 20), ("small", None))),
         (("revenue",), (), (_IS_BIG,), ((70,),)),
         (("revenue",), (), (f"{_IS_BIG} AND {{{{ Dimension('seller__customer_group') }}}} = 'small'",), ((20,),)),

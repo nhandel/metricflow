@@ -437,10 +437,6 @@ class _StepChainCollector(DataflowPlanNodeVisitorWithDefaultHandler[frozenset[_S
         return self._collect(node, (node.left_node,))
 
     @override
-    def visit_calculate_dimension_node(self, node: CalculateDimensionNode) -> frozenset[_StepChain]:
-        return self._collect(node, (node.parent_node,))
-
-    @override
     def visit_join_over_time_range_node(self, node: JoinOverTimeRangeNode) -> frozenset[_StepChain]:
         if node.grain_to_date is not None:
             grain = node.grain_to_date.value
