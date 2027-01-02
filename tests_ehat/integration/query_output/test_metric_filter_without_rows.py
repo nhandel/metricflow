@@ -100,6 +100,7 @@ semantic_model:
     - {name: lowest_weight, expr: weight, agg: min, create_metric: true}
     - {name: highest_weight, expr: weight, agg: max, create_metric: true}
     - {name: median_weight, expr: weight, agg: median, create_metric: true}
+    - {name: weight_deviation, expr: weight, agg: stddev, create_metric: true}
   dimensions:
     - {name: tag_name, type: categorical}
     - {name: tagged_at, type: time, type_params: {time_granularity: day}}
@@ -301,6 +302,9 @@ def _check_rows(
         ("lowest_weight", "IS NULL", 120),
         ("highest_weight", "IS NULL", 120),
         ("median_weight", "IS NULL", 120),
+        # Order 5 has one tag with a weight, and the weights of order 1 are 1, 3 and 5.
+        ("weight_deviation", "IS NULL", 280),
+        ("weight_deviation", "= 2", 10),
         # The value in the definition of the metric.
         ("tag_count_or_5", "= 5", 80),
         ("tag_count_or_5", "< 3", 220),

@@ -279,7 +279,12 @@ def test_simple_metric_aggregation_node(
     count_distinct_spec = SimpleMetricInputSpec(
         element_name="bookers",
     )
-    simple_metric_input_specs: List[SimpleMetricInputSpec] = [sum_spec, sum_of_condition_spec, avg_spec, count_distinct_spec]
+    simple_metric_input_specs: List[SimpleMetricInputSpec] = [
+        sum_spec,
+        sum_of_condition_spec,
+        avg_spec,
+        count_distinct_spec,
+    ]
     simple_metric_input_source_node = ehat_engine_test_fixture_mapping[
         SemanticManifestSetup.SIMPLE_MANIFEST
     ].read_node_mapping["bookings_source"]

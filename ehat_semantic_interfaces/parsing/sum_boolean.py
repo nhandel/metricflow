@@ -23,9 +23,9 @@ def _find_problems(definition: Mapping[str, object]) -> Iterable[str]:
         case {"measures": [*measures]}:
             for measure in measures:
                 match measure:
-                    case {"name": measure_name, "agg": str(agg)} if _is_sum_boolean(agg):
-                        condition = _get_condition(measure.get("expr"), measure_name)
-                        where = measure.get("where")
+                    case {"name": measure_name, "agg": str(agg), **settings} if _is_sum_boolean(agg):
+                        condition = _get_condition(settings.get("expr"), measure_name)
+                        where = settings.get("where")
                         yield (
                             _describe_sum(f"Measure `{measure_name}` in semantic model `{name}`", condition)
                             + "`agg: count` without an `expr` and with "

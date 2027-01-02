@@ -377,20 +377,29 @@ def test_floating_point_number(engine: EhatEngine, ddl_sql_client: SqlClientWith
 
 
 @pytest.mark.parametrize(
-    "metric_names, expected_calculations",
+    "metric_names, group_by_name, expected_reads, expected_calculations",
     (
         # The same rows are only read once.
-        (("price_spread", "revenue"), 1),
+        (("price_spread", "revenue"), _MONTH, 1, 1),
+        # The calculation isn't repeated for the ratio, as for any other aggregation.
+        (("price_spread", "relative_spread"), _MONTH, 1, 1),
         # Other rows are another step, without a `CASE` in the aggregation.
-        (("price_spread", "eu_spread"), 2),
+        (("price_spread", "eu_spread"), _MONTH, 2, 2),
+        (("price_spread", "eu_spread"), _REGION, 1, 2),
     ),
 )
 @pytest.mark.duckdb_only
-def test_shared_reads(metric_names: Sequence[str], expected_calculations: int) -> None:  # noqa: D103
-    sql = EhatCompiler(_load_manifest(_YAML, "shop"), SqlEngine.DUCKDB).compile(metric_names, (_MONTH,)).sql
-    for text in ("FROM shop.eh_test_stddev_orders", "STDDEV_SAMP("):
-        if sql.count(text) != expected_calculations:
-            pytest.fail(f"Expected {expected_calculations} {text} in\n{sql}")
+def test_shared_reads(  # noqa: D103
+    metric_names: Sequence[str], group_by_name: str, expected_reads: int, expected_calculations: int
+) -> None:
+    sql = EhatCompiler(_load_manifest(_YAML, "shop"), SqlEngine.DUCKDB).compile(metric_names, (group_by_name,)).sql
+    for text, expected_count in (
+        ("FROM shop.eh_test_stddev_orders", expected_reads),
+        ("STDDEV_SAMP(", expected_calculations),
+        ("CASE", 0),
+    ):
+        if sql.count(text) != expected_count:
+            pytest.fail(f"Expected {expected_count} {text} in\n{sql}")
 
 
 @pytest.mark.parametrize("engine_type", tuple(SqlEngine))

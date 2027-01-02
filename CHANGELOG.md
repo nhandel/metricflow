@@ -14,6 +14,10 @@ MetricFlow 0.214.0. The first section lists what changed in the fork. The sectio
 - The Trino, Vertica and Athena engines
 - Support for Python versions before 3.15
 - `DataflowPlanOptimization.enabled_optimizations()`. Use `all_optimizations()`
+- `agg: sum_boolean`. Use `agg: sum` with `expr: CASE WHEN <expr> THEN 1 ELSE 0 END`, which gives the same numbers. Or use
+  `agg: count` with a `where` in a measure, or with a `filter` in a metric with its own `agg`. Those leave out groups without a
+  match. The error has the replacement for each measure and metric. `BooleanAggregationRule` and
+  `BooleanMeasureAggregationRule` are gone too
 - `OutputColumnOrderMode.LEGACY_TYPE_GROUPED`. Use `TYPE_GROUPED` or `INPUT_ORDER`
 
 ### Renamed
@@ -48,6 +52,8 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
   rows. Dimensions can use all of them, and metrics all except `any`. In a metric, `where` removes rows before anything else,
   and `max_by` is the value in the last row of each group of the query, e.g. the last price of each month. A metric with its
   own `agg` can use `min_by` and `max_by` too. See the README
+- `agg: stddev`, the sample standard deviation, for metrics and for dimensions with a `measure`. It's NULL for fewer than two
+  values. See the README
 - A measure with `agg: count` and no `expr` counts the rows. A measure only needs a date if a metric uses it
 - A `percentile` of a measure that isn't a number, or one of 0 with another `agg`, is an error
 - Group by `EACH(order__tags.tag_name)` to get a metric for the orders with each tag. An order counts once for each of its

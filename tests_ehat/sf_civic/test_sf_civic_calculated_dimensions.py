@@ -211,7 +211,10 @@ def _own_max_by(model_name: str, **settings: object) -> Mapping[str, object]:
             "isn't valid. `fill_nulls_with` isn't available for `max_by`",
         ),
         (
-            {"type": "simple", "type_params": {"measure": {"name": "fire_response_seconds_stddev", "fill_nulls_with": 0}}},
+            {
+                "type": "simple",
+                "type_params": {"measure": {"name": "fire_response_seconds_stddev", "fill_nulls_with": 0}},
+            },
             "isn't valid. `fill_nulls_with` isn't available for `stddev`, as there's no standard deviation for fewer than two",
         ),
         (
