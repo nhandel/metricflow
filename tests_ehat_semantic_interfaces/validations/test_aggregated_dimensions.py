@@ -307,7 +307,10 @@ def test_where_of_measure_and_own_aggregation() -> None:
     """The metric has its own aggregation of the rows of the measure, which doesn't change if the manifest is loaded again."""
     for measure, own_settings in (
         ("agg: count, where: weight > 1", "agg: max"),
-        ("agg: max_by, where: weight > 1, agg_params: {order_by: tagged_at}", "agg: min_by, agg_params: {order_by: weight}"),
+        (
+            "agg: max_by, where: weight > 1, agg_params: {order_by: tagged_at}",
+            "agg: min_by, agg_params: {order_by: weight}",
+        ),
     ):
         params = _load_own_aggregation(measure, own_settings)
         assert params.agg in (AggregationType.MAX, AggregationType.MIN_BY)
@@ -693,13 +696,16 @@ metric:
     expr: weight
     metric_aggregation_params: {semantic_model: tags, agg: max_by, agg_params: {order_by: tagged_at}}
 """
-_OWN_LAST_WEIGHT_TO_DATE_METRIC = _OWN_LAST_WEIGHT_METRIC.replace("some_metric", "last_weight") + """
+_OWN_LAST_WEIGHT_TO_DATE_METRIC = (
+    _OWN_LAST_WEIGHT_METRIC.replace("some_metric", "last_weight")
+    + """
 ---
 metric:
   name: some_metric
   type: cumulative
   type_params: {cumulative_type_params: {metric: {name: last_weight}}}
 """
+)
 _TIME_DIMENSION_LINE = "    - {name: tagged_at, type: time, type_params: {time_granularity: day}}\n"
 
 
@@ -707,7 +713,9 @@ _TIME_DIMENSION_LINE = "    - {name: tagged_at, type: time, type_params: {time_g
 @pytest.mark.parametrize(
     "metric_yaml", (_TAG_METRIC, _TO_DATE_METRIC, _OWN_LAST_WEIGHT_METRIC, _OWN_LAST_WEIGHT_TO_DATE_METRIC)
 )
-@pytest.mark.parametrize("measure", (_LAST_WEIGHT, f"{_LAST_WEIGHT}, where: weight > 1", "agg: count, where: weight > 1"))
+@pytest.mark.parametrize(
+    "measure", (_LAST_WEIGHT, f"{_LAST_WEIGHT}, where: weight > 1", "agg: count, where: weight > 1")
+)
 def test_valid_metric(measure: str, metric_yaml: str, is_transformed: bool) -> None:  # noqa: D103
     manifest = _build(
         f"{{name: some_measure, {measure}, create_metric: true}}",
@@ -806,7 +814,11 @@ def test_settings_that_do_not_work_with_one_row(
     assert changed_yaml != metric_yaml
     for measure, metric, expected_problems in (
         (_LAST_WEIGHT, changed_yaml, [f"Metric `some_metric` isn't valid. {message}"]),
-        ("agg: sum, expr: weight", changed_yaml.replace("agg: max_by, agg_params: {order_by: tagged_at}", "agg: sum"), []),
+        (
+            "agg: sum, expr: weight",
+            changed_yaml.replace("agg: max_by, agg_params: {order_by: tagged_at}", "agg: sum"),
+            [],
+        ),
     ):
         manifest = _build(
             f"{{name: some_measure, {measure}}}", _NO_CALCULATION, _LAST_LINE, f"{_LAST_LINE}{metric}", is_transformed

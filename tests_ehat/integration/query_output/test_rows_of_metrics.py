@@ -19,7 +19,6 @@ import datetime
 import logging
 import re
 from collections.abc import Iterator, Mapping, Sequence
-from typing import Optional
 
 import pytest
 from ehat_semantics.sql.sql_table import SqlTable
