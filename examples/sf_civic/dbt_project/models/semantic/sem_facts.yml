@@ -448,6 +448,9 @@ semantic_models:
       - name: tenant_id
         type: categorical
     measures:
+      - name: bike_start_geo_distinct
+        agg: count_distinct
+        expr: start_geo_id
       - name: bike_ride_count
         agg: count
         expr: ride_id

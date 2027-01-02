@@ -32,3 +32,40 @@
   metricflow_v2:
     cause: converter
     about: "Conversion metrics aren't converted."
+
+- name: conversion_rate_by_place
+  about: "One of two permits in each place, and the one without a place."
+  metrics: [permit_30d_conversion_rate]
+  group_by: [geo__neighborhood__neighborhood_name]
+  columns: [geo__neighborhood__neighborhood_name, permit_30d_conversion_rate]
+  rows:
+    - ["Castro", 0.5]
+    - ["Mission", 0.5]
+    - [null, 1.0]
+  metricflow_v2:
+    cause: converter
+    about: "Conversion metrics aren't converted."
+
+- name: conversion_rate_before_february
+  about: "Only permits filed in December and January: permit_0 and permit_1 are fast enough, and permit_2 isn't."
+  metrics: [permit_30d_conversion_rate]
+  where: ["{{ TimeDimension('metric_time', 'day') }} < '2026-02-01'"]
+  columns: [permit_30d_conversion_rate]
+  rows:
+    - [0.6666666666666666]
+  metricflow_v2:
+    cause: converter
+    about: "Conversion metrics aren't converted."
+
+- name: conversion_between_two_tables
+  about: "permit_1 is inspected after 12 days. permit_0 is inspected after 23 days, but in another place, and then after 31. permit_2 is inspected after 46. Months with permits but no such inspection are empty, as the metric has no value to fill in."
+  metrics: [permit_inspections_within_30d_same_geo]
+  group_by: [metric_time__month]
+  columns: [metric_time__month, permit_inspections_within_30d_same_geo]
+  rows:
+    - [2025-12-01, null]
+    - [2026-01-01, 1]
+    - [2026-02-01, null]
+  metricflow_v2:
+    cause: converter
+    about: "Conversion metrics aren't converted."

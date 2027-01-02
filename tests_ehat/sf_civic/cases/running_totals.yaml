@@ -125,3 +125,129 @@
   rows:
     - [2026-01-01, 6.5]
     - [2026-02-01, 8.0]
+
+- name: average_of_rolling_days
+  about: "The rolling count is 1 and 2 in January, and 3, 4, 4, 4, 4, 3, 2, 1 in February. Days with no request in the last seven don't count."
+  metrics: [rolling_7d_cases_311_average]
+  group_by: [metric_time__month]
+  columns: [metric_time__month, rolling_7d_cases_311_average]
+  rows:
+    - [2026-01-01, 1.5]
+    - [2026-02-01, 3.125]
+  metricflow_v2:
+    cause: v2_bug
+    about: "As in rolling_seven_days, v2 stops on February 2, so it averages 3 and 4."
+    rows:
+      - [2026-01-01, 1.5]
+      - [2026-02-01, 3.5]
+
+- name: first_of_rolling_days
+  about: "The count on February 1."
+  metrics: [rolling_7d_cases_311_first]
+  group_by: [metric_time__month]
+  time_range: [2026-02-01, 2026-02-28]
+  columns: [metric_time__month, rolling_7d_cases_311_first]
+  rows:
+    - [2026-02-01, 3]
+  metricflow_v2:
+    cause: v2_bug
+    about: "For months, v2 leaves out the requests before the time range, so the window on February 1 has only that day. It doesn't do that for days, as in rolling_seven_days."
+    rows:
+      - [2026-02-01, 1]
+
+- name: distinct_month_to_date
+  about: "Rides start in Mission twice, then Castro. Castro counts again in February, and a ride without a place never counts."
+  metrics: [mtd_bike_start_places]
+  group_by: [metric_time__day]
+  time_range: [2026-01-30, 2026-02-03]
+  columns: [metric_time__day, mtd_bike_start_places]
+  rows:
+    - [2026-01-30, 1]
+    - [2026-01-31, 2]
+    - [2026-02-01, 1]
+    - [2026-02-02, 1]
+    - [2026-02-03, 1]
+  metricflow_v2:
+    cause: converter
+    about: "Running totals of distinct values aren't converted."
+
+- name: distinct_month_to_date_by_month
+  metrics: [mtd_bike_start_places]
+  group_by: [metric_time__month]
+  columns: [metric_time__month, mtd_bike_start_places]
+  rows:
+    - [2026-01-01, 2]
+    - [2026-02-01, 1]
+  metricflow_v2:
+    cause: converter
+    about: "As in distinct_month_to_date."
+
+- name: distinct_of_all_time
+  about: "Castro is in January and February, and counts once."
+  metrics: [all_time_bike_start_places]
+  group_by: [metric_time__month]
+  columns: [metric_time__month, all_time_bike_start_places]
+  rows:
+    - [2026-01-01, 2]
+    - [2026-02-01, 2]
+    - [2026-03-01, 2]
+  metricflow_v2:
+    cause: converter
+    about: "As in distinct_month_to_date."
+
+- name: distinct_of_all_time_by_rider
+  about: "Members rode from both places in January. The others start in Mission in January, and in Castro in February."
+  metrics: [all_time_bike_start_places]
+  group_by: [metric_time__month, bike_ride__rider_type]
+  columns: [metric_time__month, bike_ride__rider_type, all_time_bike_start_places]
+  rows:
+    - [2026-01-01, "casual", 1]
+    - [2026-01-01, "member", 2]
+    - [2026-02-01, "casual", 2]
+    - [2026-02-01, "member", 2]
+    - [2026-03-01, "casual", 2]
+    - [2026-03-01, "member", 2]
+  metricflow_v2:
+    cause: converter
+    about: "As in distinct_month_to_date."
+
+- name: first_of_rolling_distinct
+  about: "January 30 has one place, and February 1 has two in its last seven days."
+  metrics: [rolling_7d_bike_start_places_first]
+  group_by: [metric_time__month]
+  columns: [metric_time__month, rolling_7d_bike_start_places_first]
+  rows:
+    - [2026-01-01, 1]
+    - [2026-02-01, 2]
+  metricflow_v2:
+    cause: converter
+    about: "As in distinct_month_to_date."
+
+- name: first_of_rolling_distinct_by_place
+  about: "The first value of Castro is on January 31, one day after the one of Mission. The ride without a place has no row."
+  metrics: [rolling_7d_bike_start_places_first]
+  group_by: [metric_time__month, geo__neighborhood__neighborhood_name]
+  columns: [metric_time__month, geo__neighborhood__neighborhood_name, rolling_7d_bike_start_places_first]
+  rows:
+    - [2026-01-01, "Castro", 1]
+    - [2026-01-01, "Mission", 1]
+    - [2026-02-01, "Castro", 1]
+    - [2026-02-01, "Mission", 1]
+  metricflow_v2:
+    cause: converter
+    about: "As in distinct_month_to_date."
+
+- name: rolling_days_of_one_kind
+  about: "Requests by phone: only case_2, on January 31."
+  metrics: [rolling_7d_cases_311]
+  group_by: [metric_time__week]
+  where: ["{{ Dimension('case_311__intake_source') }} = 'Phone'"]
+  columns: [metric_time__week, rolling_7d_cases_311]
+  rows:
+    - [2026-01-26, 1]
+    - [2026-02-02, 1]
+  metricflow_v2:
+    cause: v2_bug
+    about: "As in rolling_seven_days, v2 stops in the last week with a request."
+    rows:
+      - [2026-01-26, 1]
