@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Write the semantic manifest that ehat's tests use, from the one that `dbt parse` generates.
 
-Adds the join paths in `default_paths.yml` and the dimensions in `calculated_dimensions.yml` and `top_level_dimensions.yml`, which
-dbt doesn't know. Drops empty fields and the database name, so the file is small and doesn't depend on a warehouse. With `--check`,
-fails if the file in the repository is out of date instead of writing it.
+Adds the roles in `roles.yml`, the join paths in `default_paths.yml` and the dimensions in `calculated_dimensions.yml` and
+`top_level_dimensions.yml`, which dbt doesn't know. Drops empty fields and the database name, so the file is small and doesn't
+depend on a warehouse. With `--check`, fails if the file in the repository is out of date instead of writing it.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ import yaml
 EXAMPLE_DIR = Path(__file__).resolve().parent.parent
 DBT_MANIFEST = EXAMPLE_DIR / "dbt_project" / "target" / "semantic_manifest.json"
 DEFAULT_PATHS = EXAMPLE_DIR / "default_paths.yml"
+ROLES = EXAMPLE_DIR / "roles.yml"
 CALCULATED_DIMENSIONS = EXAMPLE_DIR / "calculated_dimensions.yml"
 TOP_LEVEL_DIMENSIONS = EXAMPLE_DIR / "top_level_dimensions.yml"
 TEST_MANIFEST = EXAMPLE_DIR.parent.parent / "tests_ehat" / "sf_civic" / "semantic_manifest.json"
@@ -34,13 +35,38 @@ def without_empty_fields(value: Any) -> Any:
     return value
 
 
+def add_roles(manifest: dict[str, Any], decisions: dict[str, Any]) -> None:
+    """Use roles instead of copies of a semantic model, and add links. Fails for a name that doesn't exist."""
+    semantic_models = {semantic_model["name"]: semantic_model for semantic_model in manifest["semantic_models"]}
+    for model_name in decisions["remove_semantic_models"]:
+        manifest["semantic_models"].remove(semantic_models.pop(model_name))
+    new_links = []
+    for model_name, role_to_fields in decisions["entity_to_use"].items():
+        entities = {entity["name"]: entity for entity in semantic_models[model_name]["entities"]}
+        for role, fields in role_to_fields.items():
+            entities[role].update(**fields, role=role)
+            new_links.append(entities[role])
+    for model_name, new_entities in decisions["add_entities"].items():
+        semantic_models[model_name]["entities"] += new_entities
+        new_links += new_entities
+    primary_names = {
+        entity["name"]
+        for semantic_model in semantic_models.values()
+        for entity in semantic_model.get("entities") or ()
+        if entity["type"] == "primary"
+    }
+    for entity in new_links:
+        if entity["name"] not in primary_names:
+            raise ValueError(f"The role `{entity['role']}` uses `{entity['name']}`, which isn't a primary entity.")
+
+
 def add_default_paths(manifest: dict[str, Any], decisions: dict[str, Any]) -> None:
     """Add the fields for join paths to semantic models, their entities and metrics. Fails for a name that doesn't exist."""
     semantic_models = {semantic_model["name"]: semantic_model for semantic_model in manifest["semantic_models"]}
     for model_name, fields in decisions.get("semantic_models", {}).items():
         semantic_model = semantic_models[model_name]
         semantic_model["no_default_path_to"] = fields.get("no_default_path_to", [])
-        entities = {entity["name"]: entity for entity in semantic_model["entities"]}
+        entities = {entity.get("role") or entity["name"]: entity for entity in semantic_model["entities"]}
         for entity_name, targets in fields.get("default_path_to", {}).items():
             entities[entity_name]["default_path_to"] = targets
     metrics = {metric["name"]: metric for metric in manifest["metrics"]}
@@ -84,6 +110,7 @@ def main() -> None:
     args = parser.parse_args()
 
     manifest = json.loads(args.dbt_manifest.read_text())
+    add_roles(manifest, yaml.safe_load(ROLES.read_text()))
     add_default_paths(manifest, yaml.safe_load(DEFAULT_PATHS.read_text()))
     add_calculated_dimensions(manifest, yaml.safe_load(CALCULATED_DIMENSIONS.read_text()))
     manifest["dimensions"] = [
