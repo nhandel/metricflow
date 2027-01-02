@@ -831,6 +831,8 @@ class SqlFunction(Enum):
     COUNT_DISTINCT = "COUNT DISTINCT"
     MAX = "MAX"
     MIN = "MIN"
+    # The sample standard deviation. `STDDEV` is the one of the whole population in some engines.
+    STDDEV_SAMP = "STDDEV_SAMP"
     SUM = "SUM"
 
     # Field management functions
@@ -867,6 +869,7 @@ class SqlFunction(Enum):
             SqlFunction.COUNT_DISTINCT,
             SqlFunction.MAX,
             SqlFunction.MIN,
+            SqlFunction.STDDEV_SAMP,
             SqlFunction.SUM,
         )
 
@@ -887,6 +890,8 @@ class SqlFunction(Enum):
             return SqlFunction.MIN
         elif aggregation_type is AggregationType.SUM:
             return SqlFunction.SUM
+        elif aggregation_type is AggregationType.STDDEV:
+            return SqlFunction.STDDEV_SAMP
         elif aggregation_type is AggregationType.PERCENTILE:
             raise RuntimeError(
                 f"Unhandled aggregation type {aggregation_type} - this should have been handled in percentile"
@@ -897,7 +902,7 @@ class SqlFunction(Enum):
                 f"Unhandled aggregation type {aggregation_type} - this should have been transformed to PERCENTILE "
                 "during model parsing."
             )
-        elif aggregation_type is AggregationType.SUM_BOOLEAN or aggregation_type is AggregationType.COUNT:
+        elif aggregation_type is AggregationType.COUNT:
             raise RuntimeError(
                 f"Unhandled aggregation type {aggregation_type} - this should have been transformed to SUM "
                 "during model parsing."
@@ -917,10 +922,10 @@ NonPercentileAggregationType = Literal[
     AggregationType.MIN,
     AggregationType.MAX,
     AggregationType.COUNT_DISTINCT,
-    AggregationType.SUM_BOOLEAN,
     AggregationType.AVERAGE,
     AggregationType.MEDIAN,
     AggregationType.COUNT,
+    AggregationType.STDDEV,
     AggregationType.ANY,
     AggregationType.MIN_BY,
     AggregationType.MAX_BY,

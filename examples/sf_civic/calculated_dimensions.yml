@@ -2,7 +2,8 @@
 # value for each order" in ehat's README. dbt doesn't know a dimension with a `measure`, so `scripts/export_semantic_manifest.py`
 # adds these to the semantic models with the rows. Some use a measure from `dbt_project/models/semantic/`, like the metrics.
 #
-# It also has metrics that only use some rows of their table, with `create_metric: true`. dbt doesn't know these settings either.
+# It also has metrics that only use some rows of their table, or a standard deviation, with `create_metric: true`. dbt doesn't
+# know these settings either.
 
 dbi_inspection_lines:
   measures:
@@ -58,6 +59,7 @@ fire_ems_calls:
   measures:
     - { name: fire_response_minutes_avg, agg: average, expr: response_time_seconds / 60.0 }
     - { name: fire_response_seconds_p50, agg: median, expr: response_time_seconds }
+    - { name: fire_response_seconds_stddev, agg: stddev, expr: response_time_seconds, create_metric: true }
   dimensions:
     - { name: average_response_minutes, type: categorical, measure: fire_response_minutes_avg, entity: geo }
     - { name: median_response_seconds, type: categorical, measure: fire_response_seconds_p50, entity: tenant }

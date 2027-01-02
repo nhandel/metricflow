@@ -40,7 +40,7 @@ from ehat_semantic_interfaces.type_enums import AggregationType, MetricType
 logger = logging.getLogger(__name__)
 
 # Supported simple-metric aggregation types for single-pass conditional aggregation (`AGG(CASE WHEN ... THEN x END)`).
-# Note: `COUNT` and `SUM_BOOLEAN` are already transformed to `SUM` during semantic manifest parsing.
+# Note: `COUNT` is already transformed to `SUM` during semantic manifest parsing.
 # `_find_branches_to_merge` has extra rules for `COUNT_DISTINCT` and `PERCENTILE`.
 _SUPPORTED_CONDITIONAL_AGG_TYPES: FrozenSet[AggregationType] = frozenset(
     (

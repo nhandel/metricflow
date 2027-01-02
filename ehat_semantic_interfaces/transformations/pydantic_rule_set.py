@@ -12,12 +12,6 @@ from ehat_semantic_interfaces.protocols import ProtocolHint
 from ehat_semantic_interfaces.transformations.add_input_metric_measures import (
     AddInputMetricMeasuresRule,
 )
-from ehat_semantic_interfaces.transformations.boolean_aggregations import (
-    BooleanAggregationRule,
-)
-from ehat_semantic_interfaces.transformations.boolean_measure import (
-    BooleanMeasureAggregationRule,
-)
 from ehat_semantic_interfaces.transformations.convert_count import (
     ConvertCountMetricToSumRule,
     ConvertCountToSumRule,
@@ -68,7 +62,6 @@ class PydanticSemanticManifestTransformRuleSet(
     ) -> Sequence[SemanticManifestTransformRule[PydanticSemanticManifest]]:  # noqa: D102
         """Legacy rules - Primarily editing legacy measures."""
         return (
-            BooleanMeasureAggregationRule(),
             ConvertCountToSumRule(),
             ConvertMedianToPercentileRule(),
         )
@@ -107,7 +100,6 @@ class PydanticSemanticManifestTransformRuleSet(
             RemovePluralFromWindowGranularityRule(),
             ConvertMedianMetricToPercentile(),
             ConvertCountMetricToSumRule(),
-            BooleanAggregationRule(),
         )
 
     @property
