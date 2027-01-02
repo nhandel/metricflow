@@ -3,9 +3,10 @@ from __future__ import annotations
 import json
 import os
 from abc import ABC, abstractmethod
-from typing import Any, Callable, ClassVar, Generator, Generic, Type, TypeVar
+from collections import Counter
+from typing import Any, Callable, ClassVar, Dict, Generator, Generic, Sequence, Tuple, Type, TypeVar, Union
 
-from ehat_pydantic_shim import BaseModel, root_validator
+from ehat_pydantic_shim import BaseModel, Extra, root_validator
 from ehat_semantic_interfaces.errors import ParsingException
 from ehat_semantic_interfaces.parsing.yaml_loader import (
     PARSING_CONTEXT_KEY,
@@ -16,8 +17,41 @@ from ehat_semantic_interfaces.parsing.yaml_loader import (
 PydanticParseableValueType = Any  # type: ignore[misc]
 
 
+def load_json_without_repeated_keys(contents: Union[str, bytes]) -> PydanticParseableValueType:
+    """Parse JSON, and raise an error for a repeated key. The standard library would use the last one."""
+
+    def to_dict(pairs: Sequence[Tuple[str, PydanticParseableValueType]]) -> Dict[str, PydanticParseableValueType]:
+        fields = dict(pairs)
+        if len(fields) < len(pairs):
+            repeated_key = next(key for key, count in Counter(key for key, _ in pairs).items() if count > 1)
+            # e.g. "`filter` is there twice, next to `name`, `type`". A name makes it easier to find.
+            other_keys = ", ".join(f"`{key}`" for key in fields if key not in (repeated_key, "name"))
+            owner = f" in `{fields['name']}`" if "name" in fields else ""
+            neighbors = f", next to {other_keys}" if other_keys else ""
+            raise ValueError(f"`{repeated_key}` is there twice{owner}{neighbors}. Keep one of them")
+        return fields
+
+    return json.loads(contents, object_pairs_hook=to_dict)
+
+
 class HashableBaseModel(BaseModel):
-    """Extends BaseModel with a generic hash function."""
+    """Extends BaseModel with a generic hash function. A field that the class doesn't have is an error."""
+
+    class Config:
+        """Pydantic feature."""
+
+        extra = Extra.forbid
+        json_loads = load_json_without_repeated_keys
+
+    @root_validator(pre=True)
+    @classmethod
+    def _remove_parsing_context(cls, values: PydanticParseableValueType) -> PydanticParseableValueType:
+        """The YAML loader adds the context to every mapping, and only `ModelWithMetadataParsing` uses it."""
+        if ModelWithMetadataParsing.__METADATA_KEY__ in cls.__fields__ or not isinstance(
+            values.get(PARSING_CONTEXT_KEY), ParsingContext
+        ):
+            return values
+        return {key: value for key, value in values.items() if key != PARSING_CONTEXT_KEY}
 
     def __hash__(self) -> int:  # noqa: D105
         return hash(json.dumps(self.json(sort_keys=True), sort_keys=True))

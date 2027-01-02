@@ -45,7 +45,7 @@
                     "$ref": "#/definitions/metric_input_measure_schema"
                 },
                 "base_metric": {
-                    "type:": "string"
+                    "$ref": "#/definitions/metric_input_schema"
                 },
                 "calculation": {
                     "enum": [
@@ -65,7 +65,7 @@
                     "$ref": "#/definitions/metric_input_measure_schema"
                 },
                 "conversion_metric": {
-                    "type:": "string"
+                    "$ref": "#/definitions/metric_input_schema"
                 },
                 "entity": {
                     "type": "string"
@@ -87,7 +87,7 @@
                     "type": "string"
                 },
                 "metric": {
-                    "type:": "string"
+                    "$ref": "#/definitions/metric_input_schema"
                 },
                 "period_agg": {
                     "enum": [
@@ -276,9 +276,6 @@
                     },
                     "type": "array"
                 },
-                "entity": {
-                    "type": "string"
-                },
                 "expr": {
                     "type": [
                         "string",
@@ -444,9 +441,6 @@
                 "create_metric": {
                     "type": "boolean"
                 },
-                "create_metric_display_name": {
-                    "type": "string"
-                },
                 "description": {
                     "type": "string"
                 },
@@ -516,26 +510,10 @@
                     "pattern": "(?!.*__).*^[a-z][a-z0-9_]*[a-z0-9]$",
                     "type": "string"
                 },
-                "grain_to_date": {
-                    "type": "string"
-                },
                 "non_additive_dimension": {
                     "$ref": "#/definitions/non_additive_dimension_schema"
                 },
-                "period_agg": {
-                    "enum": [
-                        "FIRST",
-                        "LAST",
-                        "AVERAGE",
-                        "first",
-                        "last",
-                        "average"
-                    ]
-                },
                 "semantic_model": {
-                    "type": "string"
-                },
-                "window": {
                     "type": "string"
                 }
             },
@@ -685,11 +663,12 @@
                     "$ref": "#/definitions/cumulative_type_params_schema"
                 },
                 "denominator": {
-                    "$ref": "#/definitions/metric_input_measure_schema"
+                    "$ref": "#/definitions/metric_input_schema"
                 },
                 "expr": {
                     "type": [
                         "string",
+                        "integer",
                         "boolean"
                     ]
                 },
@@ -718,7 +697,7 @@
                     "type": "array"
                 },
                 "numerator": {
-                    "$ref": "#/definitions/metric_input_measure_schema"
+                    "$ref": "#/definitions/metric_input_schema"
                 },
                 "window": {
                     "type": "string"

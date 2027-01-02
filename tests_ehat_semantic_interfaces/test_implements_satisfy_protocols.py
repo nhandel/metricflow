@@ -108,7 +108,7 @@ MEASURE_STRATEGY = builds(
     create_metric=booleans() | none(),
     expr=OPTIONAL_STR_STRATEGY,
     agg_params=builds(PydanticMeasureAggregationParameters) | none(),
-    non_additive_dimesnion=builds(PydanticNonAdditiveDimensionParameters) | none(),
+    non_additive_dimension=builds(PydanticNonAdditiveDimensionParameters) | none(),
     agg_time_dimension=OPTIONAL_STR_STRATEGY,
     label=OPTIONAL_STR_STRATEGY,
     config=builds(PydanticSemanticLayerElementConfig),
@@ -135,7 +135,6 @@ SIMPLE_METRIC_STRATEGY = builds(
 SAVED_QUERY_STRATEGY = builds(
     PydanticSavedQuery,
     query_params=builds(PydanticSavedQueryQueryParams),
-    where=from_type(List[PydanticWhereFilter]),
     description=OPTIONAL_STR_STRATEGY,
     metadata=OPTIONAL_METADATA_STRATEGY,
     label=OPTIONAL_STR_STRATEGY,
@@ -207,7 +206,6 @@ def test_metric_protocol_ratio(metric: PydanticMetric) -> None:  # noqa: D103
         PydanticMetric,
         type=just(MetricType.DERIVED),
         type_params=builds(PydanticMetricTypeParams, metrics=lists(builds(PydanticMetricInput))),
-        expr=builds(str),
     )
 )
 def test_metric_protocol_derived(metric: PydanticMetric) -> None:  # noqa: D103
@@ -227,7 +225,6 @@ def test_metric_protocol_derived(metric: PydanticMetric) -> None:  # noqa: D103
                 entity=builds(str),
             ),
         ),
-        expr=builds(str),
     )
 )
 def test_metric_protocol_conversion(metric: PydanticMetric) -> None:  # noqa: D103

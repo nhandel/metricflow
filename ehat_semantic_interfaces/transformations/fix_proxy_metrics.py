@@ -12,7 +12,7 @@ from ehat_semantic_interfaces.transformations.convert_count import ConvertCountT
 from ehat_semantic_interfaces.transformations.transform_rule import (
     SemanticManifestTransformRule,
 )
-from ehat_semantic_interfaces.type_enums import AggregationType, MetricType
+from ehat_semantic_interfaces.type_enums import MetricType
 
 logger = logging.getLogger(__name__)
 
@@ -58,24 +58,13 @@ class FixProxyMetricsRule(ProtocolHint[SemanticManifestTransformRule[PydanticSem
                 logger.warning(f"Measure {metric.type_params.measure.name} not found")
                 continue
 
-            # Only a measure that a dimension uses is still a count here. Use the same expression as for other counts. It's 1
-            # or 0 already, so `ConvertCountMetricToSumRule` must not convert it again if the metric has its own `count`.
-            aggregation_params = metric.type_params.metric_aggregation_params
-            if (
-                referenced_measure.agg is AggregationType.COUNT
-                and aggregation_params is not None
-                and aggregation_params.agg is AggregationType.COUNT
-            ):
-                aggregation_params.agg = ConvertCountToSumRule.TRANSFORMED_AGG_TYPE
+            # `CheckDefinitionRule` raises an error if the metric has another definition. But it can be the same before counts
+            # are converted to sums. So use the aggregation that belongs to the `expr`, or the `expr` is converted twice.
             referenced_measure = ConvertCountToSumRule.convert_measure(referenced_measure)
-            if metric.type_params.expr is not None and metric.type_params.expr not in [
-                referenced_measure.expr,
-                referenced_measure.name,
-            ]:
-                logger.warning(
-                    f"Metric {metric.name} should not have an expr set if it's proxy from measures, "
-                    "overriding with measure"
-                )
-
+            aggregation_params = metric.type_params.metric_aggregation_params
+            if aggregation_params is not None:
+                aggregation_params.agg = referenced_measure.agg
+                agg_params = referenced_measure.agg_params
+                aggregation_params.agg_params = agg_params.copy(deep=True) if agg_params is not None else None
             metric.type_params.expr = referenced_measure.expr or referenced_measure.name
         return semantic_manifest

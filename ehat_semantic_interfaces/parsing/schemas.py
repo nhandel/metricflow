@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT7
@@ -133,8 +133,8 @@ conversion_type_params_schema = {
         "entity": {"type": "string"},
         "window": {"type": "string"},
         "constant_properties": {"type": "array", "items": {"$ref": "constant_property_input_schema"}},
-        "base_metric": {"type:": "string"},
-        "conversion_metric": {"type:": "string"},
+        "base_metric": {"$ref": "metric_input_schema"},
+        "conversion_metric": {"$ref": "metric_input_schema"},
     },
     "additionalProperties": False,
     # Since either `base_measure` or `base_metric` can be specified, don't require them.
@@ -149,7 +149,7 @@ cumulative_type_params_schema = {
         "window": {"type": "string"},
         "grain_to_date": {"type": "string"},
         "period_agg": {"enum": period_agg_values},
-        "metric": {"type:": "string"},
+        "metric": {"$ref": "metric_input_schema"},
     },
     "additionalProperties": False,
     "required": [],
@@ -167,9 +167,6 @@ metric_aggregation_params_schema = {
             "pattern": TRANSFORM_OBJECT_NAME_PATTERN,
         },
         "non_additive_dimension": {"$ref": "non_additive_dimension_schema"},
-        "window": {"type": "string"},
-        "grain_to_date": {"type": "string"},
-        "period_agg": {"enum": period_agg_values},
     },
     "additionalProperties": False,
     "required": [],
@@ -191,10 +188,10 @@ metric_type_params_schema = {
     "$id": "metric_type_params",
     "type": "object",
     "properties": {
-        "numerator": {"$ref": "metric_input_measure_schema"},
-        "denominator": {"$ref": "metric_input_measure_schema"},
+        "numerator": {"$ref": "metric_input_schema"},
+        "denominator": {"$ref": "metric_input_schema"},
         "measure": {"$ref": "metric_input_measure_schema"},
-        "expr": {"type": ["string", "boolean"]},
+        "expr": {"type": ["string", "integer", "boolean"]},
         "window": {"type": "string"},
         "grain_to_date": {"type": "string"},
         "metrics": {
@@ -237,7 +234,6 @@ entity_schema = {
         },
         "default_path_to": {"type": "array", "items": {"type": "string"}},
         "expr": {"type": ["string", "boolean"]},
-        "entity": {"type": "string"},
         "label": {"type": "string"},
         "config": {"$ref": "entity_config_schema"},
     },
@@ -319,7 +315,6 @@ measure_schema = {
         "agg_params": {"$ref": "aggregation_type_params_schema"},
         "where": {"type": "string"},
         "create_metric": {"type": "boolean"},
-        "create_metric_display_name": {"type": "string"},
         "non_additive_dimension": {
             "$ref": "non_additive_dimension_schema",
         },
@@ -621,7 +616,7 @@ semantic_model_schema = {
 }
 
 
-schema_store = {
+schema_store: Dict[Any, Dict[str, Any]] = {  # type: ignore[misc]
     # Top level schemas
     metric_schema["$id"]: metric_schema,
     semantic_model_schema["$id"]: semantic_model_schema,

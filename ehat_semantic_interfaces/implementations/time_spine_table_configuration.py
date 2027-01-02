@@ -2,10 +2,7 @@ from __future__ import annotations
 
 from typing_extensions import override
 
-from ehat_semantic_interfaces.implementations.base import (
-    HashableBaseModel,
-    ModelWithMetadataParsing,
-)
+from ehat_semantic_interfaces.implementations.base import HashableBaseModel
 from ehat_semantic_interfaces.protocols import ProtocolHint
 from ehat_semantic_interfaces.protocols.time_spine_configuration import (
     TimeSpineTableConfiguration,
@@ -13,9 +10,7 @@ from ehat_semantic_interfaces.protocols.time_spine_configuration import (
 from ehat_semantic_interfaces.type_enums import TimeGranularity
 
 
-class PydanticTimeSpineTableConfiguration(
-    HashableBaseModel, ModelWithMetadataParsing, ProtocolHint[TimeSpineTableConfiguration]
-):
+class PydanticTimeSpineTableConfiguration(HashableBaseModel, ProtocolHint[TimeSpineTableConfiguration]):
     """Legacy Pydantic implementation of SemanticVersion. In the process of deprecation."""
 
     @override

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from io import StringIO
-from typing import Dict, Iterator
+from typing import Any, Dict, Iterator, Optional
 
 import yaml
 
@@ -32,8 +32,26 @@ class ParsingContext:
         """
         return yaml.serialize(node=self._content_node)
 
+    def get_line_number(self, key: str) -> int:
+        """Return the line that has the key, or the first line of the mapping if the key isn't in it."""
+        for key_node, _ in self._content_node.value:
+            if key_node.value == key:
+                return key_node.start_mark.line + 1
+        return self.start_line
+
     def __str__(self) -> str:  # noqa: D105
         return f"line: {self.start_line}, filename: {self.filename}"
+
+
+def without_parsing_context(value: Any) -> Any:  # type: ignore[misc]
+    """Remove what the loader adds to each mapping, at every level of a value with free keys."""
+    match value:
+        case dict():
+            return {key: without_parsing_context(item) for key, item in value.items() if key != PARSING_CONTEXT_KEY}
+        case list():
+            return [without_parsing_context(item) for item in value]
+        case _:
+            return value
 
 
 class YamlConfigLoader:
@@ -64,6 +82,33 @@ class SafeLineLoaderWithAddedContext(yaml.SafeLoader):
 
     Credit: https://stackoverflow.com/questions/13319067/parsing-yaml-return-with-line-number
     """
+
+    def compose_mapping_node(self, anchor: Optional[str]) -> yaml.MappingNode:
+        """Raise an error for a repeated key, as YAML does. PyYAML would use the last one and ignore the others.
+
+        This isn't in `construct_mapping`, as the keys of an anchor are already merged into the mapping there, and those can
+        be replaced.
+        """
+        mapping_node = super().compose_mapping_node(anchor)
+        key_to_line_number: Dict[str, int] = {}
+        for key_node, _ in mapping_node.value:
+            if key_node.id != "scalar":
+                continue
+            line_number = key_node.start_mark.line + 1
+            if key_node.value in key_to_line_number:
+                hint = ""
+                if key_node.tag == "tag:yaml.org,2002:merge":
+                    hint = ", with a list such as `<<: [*first, *second]`. If both have a key, the first one counts"
+                elif key_node.start_mark.column == 0:
+                    # e.g. a file with two metrics.
+                    hint = ", or write `---` between them"
+                raise yaml.MarkedYAMLError(
+                    problem=f"`{key_node.value}` is there twice, on lines {key_to_line_number[key_node.value]} and "
+                    f"{line_number}. Keep one of them{hint}",
+                    problem_mark=key_node.start_mark,
+                )
+            key_to_line_number[key_node.value] = line_number
+        return mapping_node
 
     # we may also want to consider this parser https://yaml.readthedocs.io/en/latest/
     # which supports yaml1.2 and maintains round-trip parsing, for now we use

@@ -9,9 +9,10 @@ from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 from ehat_semantic_interfaces.entity_joins import MAX_JOIN_HOPS
 from ehat_semantic_interfaces.join_paths import JoinPathLookup, JoinPathWalk, JoinPlace
 from ehat_semantic_interfaces.naming.keywords import DUNDER
-from ehat_semantic_interfaces.protocols import Metric, MetricInput, SemanticManifest, TopLevelDimension
+from ehat_semantic_interfaces.protocols import Metric, SemanticManifest, TopLevelDimension
 from ehat_semantic_interfaces.protocols.where_filter import WhereFilterIntersection
 from ehat_semantic_interfaces.type_enums import MetricType
+from ehat_semantic_interfaces.validations.shared_measure_and_metric_helpers import SharedMeasureAndMetricHelpers
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +72,16 @@ class MetricInputChecker:
                 yield from self._find_metrics_with_date(start, _Definition(name))
                 yield from self._find_missing_paths(dimension.entity, name)
 
+    def find_circle_of_metrics(self, metric_name: str) -> Sequence[str]:
+        """Return the names of metrics that use each other, with the first one again at the end.
+
+        This is empty if there are none, or if a top-level dimension is one of them, as `find_problems` has those.
+        """
+        cycle = self._find_cycle(_Definition(metric_name)) or ()
+        if any(definition.entity_name is not None for definition in cycle):
+            return ()
+        return tuple(definition.name for definition in cycle)
+
     @staticmethod
     def _describe_links(path: Sequence[_Definition]) -> str:
         """e.g. "`a` uses `b`, which uses `c`"."""
@@ -121,7 +132,7 @@ class MetricInputChecker:
             return None
         if metric.type is MetricType.CUMULATIVE or metric.type is MetricType.CONVERSION:
             return f"is a {metric.type.value} metric"
-        for metric_input in self._get_metric_inputs(metric):
+        for metric_input in SharedMeasureAndMetricHelpers.get_metric_inputs(metric):
             if metric_input.offset_window is not None or metric_input.offset_to_grain is not None:
                 offset_name = "offset_window" if metric_input.offset_window is not None else "offset_to_grain"
                 return f"uses `{metric_input.name}` with an `{offset_name}`"
@@ -137,7 +148,7 @@ class MetricInputChecker:
             if name in visited_names or metric is None:
                 continue
             visited_names.add(name)
-            names.extend(metric_input.name for metric_input in self._get_metric_inputs(metric))
+            names.extend(metric_input.name for metric_input in SharedMeasureAndMetricHelpers.get_metric_inputs(metric))
             aggregation_params = metric.type_params.metric_aggregation_params
             # Before the manifest is transformed, a metric can have a measure instead.
             if aggregation_params is None or aggregation_params.semantic_model not in self._model_names:
@@ -197,7 +208,9 @@ class MetricInputChecker:
         metric = self._name_to_metric.get(definition.name)
         if metric is None:
             return
-        yield from (_Definition(metric_input.name) for metric_input in self._get_metric_inputs(metric))
+        yield from (
+            _Definition(metric_input.name) for metric_input in SharedMeasureAndMetricHelpers.get_metric_inputs(metric)
+        )
         for where_filter in self._get_filters(metric):
             yield from self._find_in_filter(where_filter)
 
@@ -225,22 +238,10 @@ class MetricInputChecker:
                     yield _Definition(names[1], entity_name=names[0])
 
     @staticmethod
-    def _get_metric_inputs(metric: Metric) -> Sequence[MetricInput]:
-        type_params = metric.type_params
-        cumulative_params = type_params.cumulative_type_params
-        conversion_params = type_params.conversion_type_params
-        metric_inputs = (
-            *(type_params.metrics or ()),
-            type_params.numerator,
-            type_params.denominator,
-            cumulative_params.metric if cumulative_params is not None else None,
-            conversion_params.base_metric if conversion_params is not None else None,
-            conversion_params.conversion_metric if conversion_params is not None else None,
-        )
-        return tuple(metric_input for metric_input in metric_inputs if metric_input is not None)
-
-    @classmethod
-    def _get_filters(cls, metric: Metric) -> Sequence[WhereFilterIntersection]:
+    def _get_filters(metric: Metric) -> Sequence[WhereFilterIntersection]:
         """Return the filters in the definition. Those of measures are in metrics after the manifest is transformed."""
-        filters = (metric.filter, *(metric_input.filter for metric_input in cls._get_metric_inputs(metric)))
+        filters = (
+            metric.filter,
+            *(metric_input.filter for metric_input in SharedMeasureAndMetricHelpers.get_metric_inputs(metric)),
+        )
         return tuple(metric_filter for metric_filter in filters if metric_filter is not None)

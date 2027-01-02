@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import itertools
-from typing import Dict, Generic, List, Literal, Optional, Sequence, Set, Tuple, Union
+from typing import Generic, List, Literal, Optional, Sequence, Set, Tuple, Union
 
 from ehat_semantic_interfaces.implementations.metric import PydanticMetric
+from ehat_semantic_interfaces.parsing.parse_errors import suggest_name
 from ehat_semantic_interfaces.protocols import (
     ConversionTypeParams,
-    Dimension,
     Metric,
     MetricInputMeasure,
     MetricTimeWindow,
@@ -14,14 +14,12 @@ from ehat_semantic_interfaces.protocols import (
     SemanticManifestT,
     SemanticModel,
 )
-from ehat_semantic_interfaces.protocols.measure import Measure
 from ehat_semantic_interfaces.protocols.metadata import Metadata
 from ehat_semantic_interfaces.protocols.metric import MetricInput
 from ehat_semantic_interfaces.references import (
-    DimensionReference,
     MeasureReference,
     MetricModelReference,
-    MetricReference,
+    TimeDimensionReference,
 )
 from ehat_semantic_interfaces.transformations.convert_count import ConvertCountMetricToSumRule
 from ehat_semantic_interfaces.type_enums import (
@@ -72,18 +70,8 @@ class CumulativeMetricRule(SemanticManifestValidationRule[SemanticManifestT], Ge
         input_metric = (
             metric.type_params.cumulative_type_params.metric if metric.type_params.cumulative_type_params else None
         )
-        if metric.type_params.measure is not None and input_metric is not None:
-            issues.append(
-                ValidationWarning(
-                    context=MetricContext(
-                        file_context=FileContext.from_metadata(metadata=metric.metadata),
-                        metric=MetricModelReference(metric_name=metric.name),
-                    ),
-                    message=f"Cumulative metric '{metric.name}' should not have both a measure and a metric as "
-                    "inputs. The measure will be ignored; please remove it to avoid confusion.",
-                )
-            )
-        elif metric.type_params.measure is None and input_metric is None:
+        # If there are two, `OneSourceRule` checks that they're the same.
+        if metric.type_params.measure is None and input_metric is None:
             issues.append(
                 ValidationError(
                     context=MetricContext(
@@ -136,33 +124,26 @@ class CumulativeMetricRule(SemanticManifestValidationRule[SemanticManifestT], Ge
                 metric=MetricModelReference(metric_name=metric.name),
             )
 
-            for field in ("window", "grain_to_date"):
-                type_params_field_value = getattr(metric.type_params, field)
-
-                # Warn that window or grain_to_date is mismatched across params.
-                cumulative_type_params_field_value = (
-                    getattr(metric.type_params.cumulative_type_params, field)
-                    if metric.type_params.cumulative_type_params
-                    else None
-                )
-                if (
-                    field == "window"
-                    and type_params_field_value
-                    and cumulative_type_params_field_value
-                    and cumulative_type_params_field_value != type_params_field_value
+            type_params = metric.type_params
+            cumulative_params = type_params.cumulative_type_params
+            if cumulative_params is not None:
+                grain_to_date_or_none = type_params.grain_to_date.value if type_params.grain_to_date else None
+                for field_name, old_value, value in (
+                    ("window", type_params.window, cumulative_params.window),
+                    ("grain_to_date", grain_to_date_or_none, cumulative_params.grain_to_date),
                 ):
-                    issues.append(
-                        ValidationError(
-                            context=metric_context,
-                            message=(
-                                f"Got differing values for `{field}` on cumulative metric '{metric.name}'. In "
-                                f"`type_params.{field}`, got '{type_params_field_value}'. In "
-                                f"`type_params.cumulative_type_params.{field}`, got "
-                                f"'{cumulative_type_params_field_value}'. Please remove the value from "
-                                f"`type_params.{field}`."
-                            ),
+                    if old_value and value and old_value != value:
+                        issues.append(
+                            ValidationError(
+                                context=metric_context,
+                                message=(
+                                    f"Got differing values for `{field_name}` on cumulative metric '{metric.name}'. In "
+                                    f"`type_params.{field_name}`, got '{old_value}'. In "
+                                    f"`type_params.cumulative_type_params.{field_name}`, got '{value}'. Please remove the "
+                                    f"value from `type_params.{field_name}`."
+                                ),
+                            )
                         )
-                    )
 
             window = metric.type_params.window
             if metric.type_params.cumulative_type_params and metric.type_params.cumulative_type_params.window:
@@ -393,7 +374,7 @@ class DerivedMetricRule(SemanticManifestValidationRule[SemanticManifestT], Gener
             file_context=FileContext.from_metadata(metadata=metric.metadata),
             metric=MetricModelReference(metric_name=metric.name),
         )
-        for input_metric in metric.type_params.metrics or []:
+        for input_metric in SharedMeasureAndMetricHelpers.get_metric_inputs(metric):
             if input_metric.offset_window:
                 issues += CumulativeMetricRule.validate_metric_time_window(
                     metric_context=metric_context,
@@ -402,7 +383,7 @@ class DerivedMetricRule(SemanticManifestValidationRule[SemanticManifestT], Gener
                     allow_custom=True,
                     is_offset=True,
                 )
-            if input_metric.offset_to_grain and input_metric.offset_to_grain not in standard_granularities:
+            if input_metric.offset_to_grain and input_metric.offset_to_grain.lower() not in standard_granularities:
                 issues.append(
                     ValidationError(
                         context=metric_context,
@@ -416,7 +397,7 @@ class DerivedMetricRule(SemanticManifestValidationRule[SemanticManifestT], Gener
                 issues.append(
                     ValidationError(
                         context=metric_context,
-                        message=f"Both offset_window and offset_to_grain set for derived metric '{metric.name}' on "
+                        message=f"Both offset_window and offset_to_grain set for metric '{metric.name}' on "
                         f"input metric '{input_metric.name}'. Please set one or the other.",
                     )
                 )
@@ -493,19 +474,8 @@ class ConversionMetricRule(SemanticManifestValidationRule[SemanticManifestT], Ge
         conversion_type_params = PydanticMetric.get_checked_conversion_type_params(metric=metric)
         base_measure = conversion_type_params.base_measure
         base_metric = conversion_type_params.base_metric
-        if base_measure is not None and base_metric is not None:
-            issues.append(
-                ValidationWarning(
-                    context=MetricContext(
-                        file_context=FileContext.from_metadata(metadata=metric.metadata),
-                        metric=MetricModelReference(metric_name=metric.name),
-                    ),
-                    message=f"Conversion metric '{metric.name}' should not have both a base measure "
-                    "and a base metric as inputs. The base measure will be ignored; please "
-                    "remove it to avoid confusion.",
-                )
-            )
-        elif base_measure is None and base_metric is None:
+        # If there are two, `OneSourceRule` checks that they're the same.
+        if base_measure is None and base_metric is None:
             issues.append(
                 ValidationError(
                     context=MetricContext(
@@ -519,26 +489,14 @@ class ConversionMetricRule(SemanticManifestValidationRule[SemanticManifestT], Ge
 
         conversion_measure = metric.type_params.conversion_type_params.conversion_measure
         conversion_metric = metric.type_params.conversion_type_params.conversion_metric
-        if conversion_measure is not None and conversion_metric is not None:
-            issues.append(
-                ValidationWarning(
-                    context=MetricContext(
-                        file_context=FileContext.from_metadata(metadata=metric.metadata),
-                        metric=MetricModelReference(metric_name=metric.name),
-                    ),
-                    message=f"Conversion metric '{metric.name}' should not have both a conversion measure "
-                    "and a conversion metric as inputs. The conversion measure will be ignored; please "
-                    "remove it to avoid confusion.",
-                )
-            )
-        elif conversion_measure is None and conversion_metric is None:
+        if conversion_measure is None and conversion_metric is None:
             issues.append(
                 ValidationError(
                     context=MetricContext(
                         file_context=FileContext.from_metadata(metadata=metric.metadata),
                         metric=MetricModelReference(metric_name=metric.name),
                     ),
-                    message="Conversion metric '{metric.name}' must have either a conversion measure or "
+                    message=f"Conversion metric '{metric.name}' must have either a conversion measure or "
                     "a conversion metric as inputs. Please add one of them.",
                 )
             )
@@ -831,19 +789,8 @@ class ConversionMetricRule(SemanticManifestValidationRule[SemanticManifestT], Ge
                 )
 
         model: Optional[SemanticModel] = None
-        if input_measure is not None and input_metric is not None:
-            issues.append(
-                ValidationWarning(
-                    context=MetricContext(
-                        file_context=FileContext.from_metadata(metadata=metric_metadata),
-                        metric=MetricModelReference(metric_name=metric_name),
-                    ),
-                    message=f"Conversion metric '{metric_name}' should not have both a {input_type} measure "
-                    f"and a {input_type} metric as inputs. The measure input will be ignored; please "
-                    "remove it to avoid confusion.",
-                )
-            )
-        elif input_measure is None and input_metric is None:
+        # If there are two, `OneSourceRule` checks that they're the same.
+        if input_measure is None and input_metric is None:
             issues.append(
                 ValidationError(
                     context=MetricContext(
@@ -991,27 +938,32 @@ class MetricsNonAdditiveDimensionsRule(SemanticManifestValidationRule[SemanticMa
                     None,
                 )
                 if not semantic_model:
+                    # `UnusedFieldRule` has the error.
+                    continue
+                context = MetricContext(
+                    file_context=FileContext.from_metadata(metadata=metric.metadata),
+                    metric=MetricModelReference(metric_name=metric.name),
+                )
+                agg_time_dimension_name = metric.type_params.metric_aggregation_params.agg_time_dimension or (
+                    semantic_model.defaults.agg_time_dimension if semantic_model.defaults is not None else None
+                )
+                if agg_time_dimension_name is None:
                     issues.append(
                         ValidationError(
-                            context=MetricContext(
-                                file_context=FileContext.from_metadata(metadata=metric.metadata),
-                                metric=MetricModelReference(metric_name=metric.name),
-                            ),
-                            message=f"Metric '{metric.name}' references semantic model "
-                            f"'{metric.type_params.metric_aggregation_params.semantic_model}', "
-                            "but that semantic model could not be found.",
+                            context=context,
+                            message=f"Metric `{metric.name}` has a `non_additive_dimension`, which needs a date. Add "
+                            "`agg_time_dimension` to its `metric_aggregation_params`, or to the `defaults` of semantic model "
+                            f"`{semantic_model.name}`.",
                         )
                     )
                     continue
-                agg_time_dimension_reference = semantic_model.checked_agg_time_dimension_for_simple_metric(
-                    metric=metric
-                )
                 issues.extend(
                     SharedMeasureAndMetricHelpers.validate_non_additive_dimension(
+                        context=context,
                         object=metric,
                         semantic_model=semantic_model,
                         non_additive_dimension=metric.type_params.metric_aggregation_params.non_additive_dimension,
-                        agg_time_dimension_reference=agg_time_dimension_reference,
+                        agg_time_dimension_reference=TimeDimensionReference(agg_time_dimension_name),
                         object_type_for_errors="Metric",
                     )
                 )
@@ -1029,6 +981,8 @@ class MetricsCountAggregationExprRule(SemanticManifestValidationRule[SemanticMan
         for metric in semantic_manifest.metrics or []:
             if (
                 metric.type == MetricType.SIMPLE
+                # Otherwise, the `expr` is from the measure, which has its own rule.
+                and metric.type_params.measure is None
                 and metric.type_params is not None
                 and metric.type_params.metric_aggregation_params is not None
                 and metric.type_params.metric_aggregation_params.agg == AggregationType.COUNT
@@ -1083,268 +1037,88 @@ class MetricsPercentileAggregationRule(SemanticManifestValidationRule[SemanticMa
         return issues
 
 
-class MetricAggregationParamsInForSimpleMetricsRule(
-    SemanticManifestValidationRule[SemanticManifestT], Generic[SemanticManifestT]
-):
-    """Checks that metric aggregation params are only set for simple metrics."""
-
-    @staticmethod
-    @validate_safely(
-        whats_being_done="running model validation ensuring metric aggregation params are only set for simple metrics"
-    )
-    def validate_manifest(semantic_manifest: SemanticManifestT) -> Sequence[ValidationIssue]:  # noqa: D102
-        issues: List[ValidationIssue] = []
-
-        for metric in semantic_manifest.metrics or []:
-            # Non-simple metrics cannot use these measure-like fields!
-            if metric.type != MetricType.SIMPLE:
-                if metric.type_params.metric_aggregation_params is not None:
-                    issues.append(
-                        ValidationError(
-                            context=MetricContext(
-                                file_context=FileContext.from_metadata(metadata=metric.metadata),
-                                metric=MetricModelReference(metric_name=metric.name),
-                            ),
-                            message=f"Metric '{metric.name}' is not a Simple metric, so it cannot have values for "
-                            "'agg', 'agg_time_dimension', 'non_additive_dimension', 'percentile', or 'expr'.",
-                        )
-                    )
-                other_illegal_fields = []
-                if metric.type_params.fill_nulls_with is not None:
-                    other_illegal_fields.append("fill_nulls_with")
-                if metric.type_params.join_to_timespine:
-                    other_illegal_fields.append("join_to_timespine")
-                if other_illegal_fields:
-                    other_illegal_fields.sort()
-                    # Ruff struggles with nested f-strings, so we must do this in two steps.
-                    other_illegal_fields = [f"'{f}'" for f in other_illegal_fields]
-                    issues.append(
-                        ValidationError(
-                            context=MetricContext(
-                                file_context=FileContext.from_metadata(metadata=metric.metadata),
-                                metric=MetricModelReference(metric_name=metric.name),
-                            ),
-                            message=f"Metric '{metric.name}' is not a Simple metric, so it cannot have a value for "
-                            f"for the following fields: {', '.join(other_illegal_fields)}.",
-                        )
-                    )
-            # Simple metrics must have agg_params (measure-like fields) XOR an input measure
-            if metric.type == MetricType.SIMPLE:
-                has_agg_params = metric.type_params.metric_aggregation_params is not None
-                has_input_measure = metric.type_params.measure is not None
-                if has_input_measure:
-                    if has_agg_params:
-                        issues.append(
-                            ValidationWarning(
-                                context=MetricContext(
-                                    file_context=FileContext.from_metadata(metadata=metric.metadata),
-                                    metric=MetricModelReference(metric_name=metric.name),
-                                ),
-                                message=f"Metric '{metric.name}' should not have both "
-                                "metric_aggregation_params and a measure. The measure will be ignored; "
-                                "please remove it to avoid confusion.",
-                            )
-                        )
-                    if metric.type_params.fill_nulls_with is not None:
-                        issues.append(
-                            ValidationWarning(
-                                context=MetricContext(
-                                    file_context=FileContext.from_metadata(metadata=metric.metadata),
-                                    metric=MetricModelReference(metric_name=metric.name),
-                                ),
-                                message=f"Simple Metric '{metric.name}' should not have a measure input as well as a "
-                                "value for fill_nulls_with.  The metric's fill_nulls_with "
-                                "will be ignored until the measure is removed.",
-                            )
-                        )
-                    if metric.type_params.join_to_timespine:
-                        issues.append(
-                            ValidationWarning(
-                                context=MetricContext(
-                                    file_context=FileContext.from_metadata(metadata=metric.metadata),
-                                    metric=MetricModelReference(metric_name=metric.name),
-                                ),
-                                message=f"Simple Metric '{metric.name}' should not have a measure input as well as a "
-                                "value for join_to_timespine.  The metric's join_to_timespine "
-                                "will be ignored until the measure is removed.",
-                            )
-                        )
-                elif not has_agg_params and not has_input_measure:
-                    issues.append(
-                        ValidationError(
-                            context=MetricContext(
-                                file_context=FileContext.from_metadata(metadata=metric.metadata),
-                                metric=MetricModelReference(metric_name=metric.name),
-                            ),
-                            message=f"Metric '{metric.name}' is a Simple metric, so it must have either "
-                            "metric_aggregation_params or a measure.",
-                        )
-                    )
-
-        return issues
-
-
 class MetricTimeGranularityRule(SemanticManifestValidationRule[SemanticManifestT], Generic[SemanticManifestT]):
-    """Checks that time_granularity set for metric is queryable for that metric."""
+    """Checks that a metric's `time_granularity` exists, and that the dates of the metric aren't coarser."""
 
     @staticmethod
-    def _min_queryable_granularity_for_metric(
-        metric: Metric,
-        metric_index: Dict[MetricReference, Metric],
-        measure_to_agg_time_dimension: Dict[MeasureReference, Optional[Dimension]],
-    ) -> Optional[TimeGranularity]:
-        """Get the minimum time granularity this metric is allowed to be queried with.
-
-        This should be the largest granularity that any of the metric's agg_time_dimensions is defined at.
-        Defaults to DAY in the
-        """
-        min_queryable_granularity: Optional[TimeGranularity] = None
-        for measure_reference in PydanticMetric.all_input_measures_for_metric(metric=metric, metric_index=metric_index):
-            agg_time_dimension = measure_to_agg_time_dimension.get(measure_reference)
-            if not agg_time_dimension:
-                # This indicates the measure or agg_time_dimension were invalid, so we can't determine granularity.
-                return None
-            defined_time_granularity = (
-                agg_time_dimension.type_params.time_granularity
-                if agg_time_dimension.type_params
-                else TimeGranularity.DAY
-            )
-            if not min_queryable_granularity or defined_time_granularity.to_int() > min_queryable_granularity.to_int():
-                min_queryable_granularity = defined_time_granularity
-
-        return min_queryable_granularity
-
-    @staticmethod
-    @validate_safely(
-        whats_being_done="running model validation ensuring a metric's time_granularity is valid for the metric"
-    )
-    def _validate_metric(
-        metric: Metric,
-        metric_index: Dict[MetricReference, Metric],
-        measure_to_agg_time_dimension: Dict[MeasureReference, Optional[Dimension]],
-    ) -> Sequence[ValidationIssue]:  # noqa: D103
-        issues: List[ValidationIssue] = []
-        context = MetricContext(
-            file_context=FileContext.from_metadata(metadata=metric.metadata),
-            metric=MetricModelReference(metric_name=metric.name),
-        )
-
-        if metric.time_granularity:
-            min_queryable_granularity = MetricTimeGranularityRule._min_queryable_granularity_for_metric(
-                metric=metric, metric_index=metric_index, measure_to_agg_time_dimension=measure_to_agg_time_dimension
-            )
-            if not min_queryable_granularity:
-                issues.append(
-                    ValidationError(
-                        context=context,
-                        message=(
-                            f"Unable to validate `time_granularity` for metric '{metric.name}' due to "
-                            "misconfiguration with measures or related agg_time_dimensions."
-                        ),
-                    )
-                )
-                return issues
-            valid_granularities = [
-                granularity.value
-                for granularity in TimeGranularity
-                if granularity.to_int() >= min_queryable_granularity.to_int()
-            ]
-            if metric.time_granularity not in valid_granularities:
-                issues.append(
-                    ValidationError(
-                        context=context,
-                        message=(
-                            f"`time_granularity` for metric '{metric.name}' must be >= "
-                            f"{min_queryable_granularity.name}. Valid options are those that are >= the largest "
-                            f"granularity defined for the metric's measures' agg_time_dimensions. Got: "
-                            f"{metric.time_granularity}. Valid options: {valid_granularities}"
-                        ),
-                    )
-                )
-
-        return issues
-
-    @staticmethod
-    @validate_safely(whats_being_done="running manifest validation ensuring metric time_granularitys are valid")
-    def validate_manifest(semantic_manifest: SemanticManifestT) -> Sequence[ValidationIssue]:
-        """Validate that the time_granularity for each metric is queryable for that metric.
-
-        TODO: figure out a more efficient way to reference other aspects of the model. This validation essentially
-        requires parsing the entire model, which could be slow and likely is repeated work. The blocker is that the
-        inputs to validations are protocols, which don't easily store parsed metadata.
-        """
-        issues: List[ValidationIssue] = []
-
-        measure_to_agg_time_dimension: Dict[MeasureReference, Optional[Dimension]] = {}
-        for semantic_model in semantic_manifest.semantic_models:
-            dimension_index = {DimensionReference(dimension.name): dimension for dimension in semantic_model.dimensions}
-            for measure in semantic_model.measures:
-                try:
-                    agg_time_dimension_ref = semantic_model.checked_agg_time_dimension_for_measure(measure.reference)
-                    agg_time_dimension: Optional[Dimension] = dimension_index[
-                        agg_time_dimension_ref.dimension_reference
-                    ]
-                except (AssertionError, KeyError):
-                    # If the agg_time_dimension is not set or does not exist, this will be validated elsewhere.
-                    # Here, swallow the error to avoid disrupting the validation process.
-                    agg_time_dimension = None
-                measure_to_agg_time_dimension[measure.reference] = agg_time_dimension
-
-        metric_index = {MetricReference(metric.name): metric for metric in semantic_manifest.metrics}
-        for metric in semantic_manifest.metrics or []:
-            issues += MetricTimeGranularityRule._validate_metric(
-                metric=metric,
-                metric_index=metric_index,
-                measure_to_agg_time_dimension=measure_to_agg_time_dimension,
-            )
-        return issues
-
-
-class SimpleMetricExprRule(SemanticManifestValidationRule[SemanticManifestT], Generic[SemanticManifestT]):
-    """Checks that simple metrics expr is configured correctly for old specs."""
-
-    @staticmethod
-    @validate_safely(whats_being_done="validating the expr for simple metrics for old specs")
+    @validate_safely(whats_being_done="checking the `time_granularity` of metrics")
     def validate_manifest(semantic_manifest: SemanticManifestT) -> Sequence[ValidationIssue]:  # noqa: D102
         issues: List[ValidationIssue] = []
-
-        measures_in_semantic_manifest: Dict[MeasureReference, Measure] = {}
-        for sm in semantic_manifest.semantic_models:
-            for measure in sm.measures:
-                measures_in_semantic_manifest[measure.reference] = measure
-        for metric in semantic_manifest.metrics or []:
-            if metric.type != MetricType.SIMPLE:
+        for metric in semantic_manifest.metrics:
+            if metric.time_granularity is None:
                 continue
-            if metric.type_params.measure is None:
-                # Likely the new spec where measures are removed
-                continue
-            referenced_measure = measures_in_semantic_manifest.get(metric.type_params.measure.measure_reference)
-            if referenced_measure is None:
+            context = MetricContext(
+                file_context=FileContext.from_metadata(metadata=metric.metadata),
+                metric=MetricModelReference(metric_name=metric.name),
+            )
+            valid_names = [granularity.value for granularity in TimeGranularity]
+            description = f"Metric `{metric.name}` has `time_granularity: {metric.time_granularity}`"
+            if metric.time_granularity.lower() not in valid_names:
                 issues.append(
                     ValidationError(
-                        context=MetricContext(
-                            file_context=FileContext.from_metadata(metadata=metric.metadata),
-                            metric=MetricModelReference(metric_name=metric.name),
-                        ),
-                        message=f"Measure '{metric.type_params.measure.measure_reference.element_name}'"
-                        "not found in semantic manifest",
+                        context=context,
+                        message=f"{description}, which isn't a standard time granularity. "
+                        f"{suggest_name(metric.time_granularity.lower(), valid_names)}",
                     )
                 )
                 continue
-            metric_expr = metric.type_params.expr
-            valid_exprs = [referenced_measure.expr, referenced_measure.name]
-            if referenced_measure.agg is AggregationType.COUNT:
-                # The metric was converted to a sum, but not the measure if a dimension uses it.
-                valid_exprs.append(ConvertCountMetricToSumRule.transform_expression(referenced_measure.expr or "1"))
-            if metric_expr is not None and metric_expr not in valid_exprs:
+            coarsest_granularity = max(
+                MetricTimeGranularityRule._find_granularities(metric, semantic_manifest),
+                key=TimeGranularity.to_int,
+                default=None,
+            )
+            if (
+                coarsest_granularity is not None
+                and TimeGranularity(metric.time_granularity.lower()).to_int() < coarsest_granularity.to_int()
+            ):
                 issues.append(
-                    ValidationWarning(
-                        context=MetricContext(
-                            file_context=FileContext.from_metadata(metadata=metric.metadata),
-                            metric=MetricModelReference(metric_name=metric.name),
-                        ),
-                        message=f"Metric '{metric.name}' should not have an expr set if it's proxy from measures",
+                    ValidationError(
+                        context=context,
+                        message=f"{description}, but it only has one date for each {coarsest_granularity.value}. Use "
+                        f"`{coarsest_granularity.value}` or a longer one.",
                     )
                 )
-                continue
         return issues
+
+    @staticmethod
+    def _find_granularities(metric: Metric, semantic_manifest: SemanticManifest) -> Set[TimeGranularity]:
+        """Return the granularities of the dates that the metric and all of its inputs are aggregated by."""
+        name_to_metric = {item.name: item for item in semantic_manifest.metrics}
+        # The semantic model and the name of each date.
+        dates: Set[Tuple[str, Optional[str]]] = set()
+        visited_names = {metric.name}
+        remaining_metrics = [metric]
+        while remaining_metrics:
+            current_metric = remaining_metrics.pop()
+            measure_names = {
+                reference.element_name
+                for reference in SharedMeasureAndMetricHelpers.get_direct_measure_references(current_metric)
+            }
+            aggregation_params = current_metric.type_params.metric_aggregation_params
+            for semantic_model in semantic_manifest.semantic_models:
+                for measure in semantic_model.measures:
+                    if measure.name in measure_names:
+                        dates.add(
+                            (
+                                semantic_model.name,
+                                SharedMeasureAndMetricHelpers.find_agg_time_dimension_name(semantic_model, measure),
+                            )
+                        )
+                if aggregation_params is not None and aggregation_params.semantic_model == semantic_model.name:
+                    dates.add(
+                        (
+                            semantic_model.name,
+                            aggregation_params.agg_time_dimension
+                            or (semantic_model.defaults.agg_time_dimension if semantic_model.defaults else None),
+                        )
+                    )
+            for metric_input in SharedMeasureAndMetricHelpers.get_metric_inputs(current_metric):
+                if metric_input.name in name_to_metric and metric_input.name not in visited_names:
+                    visited_names.add(metric_input.name)
+                    remaining_metrics.append(name_to_metric[metric_input.name])
+        return {
+            dimension.type_params.time_granularity
+            for semantic_model in semantic_manifest.semantic_models
+            for dimension in semantic_model.dimensions
+            if (semantic_model.name, dimension.name) in dates and dimension.type_params is not None
+        }

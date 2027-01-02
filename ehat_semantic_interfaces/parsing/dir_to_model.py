@@ -9,6 +9,7 @@ from typing import Dict, List, Optional, Sequence, Type, Union
 
 from jsonschema import exceptions
 
+from ehat_pydantic_shim import ValidationError as PydanticValidationError
 from ehat_semantic_interfaces.errors import ParsingException
 from ehat_semantic_interfaces.implementations.element_config import (
     PydanticSemanticLayerElementConfig,
@@ -29,6 +30,7 @@ from ehat_semantic_interfaces.implementations.top_level_dimension import (
     PydanticTopLevelDimension,
 )
 from ehat_semantic_interfaces.parsing.objects import Version, YamlConfigFile
+from ehat_semantic_interfaces.parsing.parse_errors import ParseProblem, describe_problem, find_parse_problems
 from ehat_semantic_interfaces.parsing.schemas import (
     metric_validator,
     project_configuration_validator,
@@ -153,14 +155,15 @@ def parse_yaml_file_paths_to_semantic_manifest(
     """Parse files the given list of file paths to a SemanticManifest.
 
     Strings in the files following the Python string template format are replaced
-    according to the template_mapping dict.
+    according to the template_mapping dict. Without one, a `$` has no meaning.
     """
-    template_mapping = template_mapping or {}
     yaml_config_files = []
     for file_path in file_paths:
         try:
             with open(file_path) as f:
-                contents = Template(f.read()).substitute(template_mapping)
+                contents = f.read()
+                if template_mapping is not None:
+                    contents = Template(contents).substitute(template_mapping)
                 yaml_config_files.append(
                     YamlConfigFile(filepath=file_path, contents=contents),
                 )
@@ -293,6 +296,15 @@ def parse_yaml_files_to_semantic_manifest(
     )
 
 
+def _create_parsing_issue(problem: ParseProblem, document_context: ParsingContext) -> ValidationError:
+    return ValidationError(
+        context=FileContext(
+            file_name=document_context.filename, line_number=problem.line_number or document_context.start_line
+        ),
+        message=problem.message,
+    )
+
+
 def parse_config_yaml(
     config_yaml: YamlConfigFile,
     semantic_model_class: Type[PydanticSemanticModel] = PydanticSemanticModel,
@@ -401,13 +413,19 @@ def parse_config_yaml(
                     )
             # catches exceptions from jsonschema validator
             except exceptions.ValidationError as e:
-                context = FileContext(file_name=ctx.filename, line_number=ctx.start_line)
-                issues.append(
-                    ValidationError(
-                        context=context,
-                        message=f"YAML document did not conform to metric spec.\nError: {e}",
-                        extra_detail="".join(traceback.format_tb(e.__traceback__)),
-                    )
+                # If a field can have several forms, this is the problem in the form that was used.
+                schema_error = exceptions.best_match((e,))
+                problem = describe_problem(
+                    path=(document_type, *schema_error.absolute_path),
+                    message=schema_error.message,
+                    document=config_document,
+                    is_unknown_field=schema_error.validator == "additionalProperties",
+                )
+                issues.append(_create_parsing_issue(problem, ctx))
+            except PydanticValidationError as e:
+                issues.extend(
+                    _create_parsing_issue(problem, ctx)
+                    for problem in find_parse_problems(e, document=config_document, path_in_document=(document_type,))
                 )
             # ParsingException: catches exceptions from *.parse_obj calls
             # Exception: general exception for a given document. Basicially we

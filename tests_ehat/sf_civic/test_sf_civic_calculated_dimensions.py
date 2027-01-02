@@ -410,7 +410,7 @@ def _own_max_by(model_name: str, **settings: object) -> Mapping[str, object]:
                     "metric_aggregation_params": {"semantic_model": "building_permits", "agg": "count"},
                 },
             },
-            "can't use measure `passed_inspections`. Its `where` is for the rows of semantic model `dbi_inspection_lines`",
+            "has two definitions, which differ in `semantic_model` and ",
         ),
         (
             _own_max_by("building_permits", agg_params={}),
@@ -472,15 +472,6 @@ def test_count_of_rows_in_metric(
         {"name": "number_of_calls", "type": "categorical", "measure": "call_count", "entity": "tenant"},
         {"name": "call_count", "agg": "count", "create_metric": True},
     )
-    # The expression of the measure is used for this one too, and not the column.
-    aggregation = {"semantic_model": "fire_ems_calls", "agg": "sum"}
-    type_params = {
-        "measure": {"name": "call_count"},
-        "expr": "response_time_seconds",
-        "metric_aggregation_params": aggregation,
-    }
-    metric = {"name": "calls_as_sum", "type": "simple", "type_params": type_params}
-    manifest.metrics.append(PydanticMetric.parse_obj(metric))
     type_params = {
         "measure": {"name": "fire_response_timed_count"},
         "metric_aggregation_params": {"semantic_model": "fire_ems_calls", "agg": "count"},
@@ -488,9 +479,9 @@ def test_count_of_rows_in_metric(
     metric = {"name": "timed_calls", "type": "simple", "type_params": type_params}
     manifest.metrics.append(PydanticMetric.parse_obj(metric))
     compiler = EhatCompiler(manifest, SqlEngine.DUCKDB)
-    sql = compiler.compile(("call_count", "calls_as_sum", "timed_calls"), ("tenant", "tenant__number_of_calls")).sql
+    sql = compiler.compile(("call_count", "timed_calls"), ("tenant", "tenant__number_of_calls")).sql
     # The South has a call without a time.
-    assert sorted(ddl_sql_client.query(sql).rows) == [("tenant_central", 2, 2, 2, 2), ("tenant_south", 4, 4, 4, 3)]
+    assert sorted(ddl_sql_client.query(sql).rows) == [("tenant_central", 2, 2, 2), ("tenant_south", 4, 4, 3)]
 
 
 def test_measure_without_expr(

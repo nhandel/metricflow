@@ -35,10 +35,14 @@ from ehat_semantic_interfaces.validations.metrics import (
     ConversionMetricRule,
     CumulativeMetricRule,
     DerivedMetricRule,
+    MetricsCountAggregationExprRule,
+    MetricsNonAdditiveDimensionsRule,
+    MetricsPercentileAggregationRule,
+    MetricTimeGranularityRule,
     RatioMetricRule,
-    SimpleMetricExprRule,
 )
 from ehat_semantic_interfaces.validations.non_empty import NonEmptyRule
+from ehat_semantic_interfaces.validations.one_source import MetricCycleRule, OneSourceRule
 from ehat_semantic_interfaces.validations.primary_entity import PrimaryEntityRule
 from ehat_semantic_interfaces.validations.reserved_keywords import ReservedKeywordsRule
 from ehat_semantic_interfaces.validations.saved_query import SavedQueryRule
@@ -51,6 +55,7 @@ from ehat_semantic_interfaces.validations.time_dimension_has_granularity import 
 )
 from ehat_semantic_interfaces.validations.time_spines import TimeSpineRule
 from ehat_semantic_interfaces.validations.top_level_dimensions import TopLevelDimensionRule
+from ehat_semantic_interfaces.validations.type_params import UnusedFieldRule
 from ehat_semantic_interfaces.validations.unique_valid_name import (
     PrimaryEntityDimensionPairs,
     UniqueAndValidNameRule,
@@ -110,7 +115,13 @@ class SemanticManifestValidator(Generic[SemanticManifestT]):
         ConversionMetricRule[SemanticManifestT](),
         TimeSpineRule[SemanticManifestT](),
         TimeDimensionHasGranularityRule[SemanticManifestT](),
-        SimpleMetricExprRule[SemanticManifestT](),
+        UnusedFieldRule[SemanticManifestT](),
+        OneSourceRule[SemanticManifestT](),
+        MetricCycleRule[SemanticManifestT](),
+        MetricsNonAdditiveDimensionsRule[SemanticManifestT](),
+        MetricsCountAggregationExprRule[SemanticManifestT](),
+        MetricsPercentileAggregationRule[SemanticManifestT](),
+        MetricTimeGranularityRule[SemanticManifestT](),
         DefaultPathRule[SemanticManifestT](),
         AggregatedDimensionRule[SemanticManifestT](),
         MeasureAggregationRule[SemanticManifestT](),

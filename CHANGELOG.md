@@ -87,6 +87,18 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
 
 ### Changed
 
+- A field that isn't used is an error, and ehat no longer ignores it. The error has the closest right name and, for YAML files, the
+  file and the line, e.g. ``metric `running`, input `orders`: unknown field `fliter`. Did you mean `filter`?`` Only the keys in
+  `config: meta:` are free. These are errors now, for YAML files and for a manifest in JSON:
+  - A field that ehat doesn't know, and a key that is there twice. Write two anchors as `<<: [*first, *second]`
+  - A field that the type of the metric doesn't use, such as a `window` of a ratio
+  - A metric with a `measure` and another `expr` or aggregation of its own, or with a measure and another metric as its input. Both
+    can be there if they're the same, as in a manifest that dbt or ehat wrote
+  - A `create_metric: true` for a measure if a different metric has its name
+  - A semantic model or a `time_granularity` that doesn't exist, and a `time_granularity` that is shorter than the one of the dates
+  - Metrics that are calculated from themselves, also through their filters, which was a `RecursionError`
+  - A `percentile`, `count` or `non_additive_dimension` of a metric's own aggregation that isn't valid, as for measures
+- In YAML files, a `$` is only replaced if there's a `template_mapping`. So `expr: price$usd` works without one, and `$$` stays `$$`
 - Log the metrics, group-by items and number of filters of a query at the INFO level, and no longer the text of the
   filters, as those can contain personal data
 - Only start other processes in `SemanticManifestValidator` if `multi_process` is set
@@ -127,6 +139,8 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
 
 ### Fixed
 
+- Count correctly if a metric has a `measure` and repeats its `agg: count`. It counted all rows, also those without a value
+- Write a manifest from YAML files as JSON if `config: meta:` has objects in it, which failed
 - Use the grain in the name of a `Dimension()`, so that `Dimension('metric_time__month')` is by month in filters, group-by
   items and saved queries, and the same for custom grains. Previously, the grain was ignored, so a filter on a month only
   matched its first day. A different grain in `.grain()` is an error

@@ -106,6 +106,7 @@ def test_e2e_measure_create_metric_then_cumulative_uses_metric_input() -> None:
                 name="archived_users",
                 agg=AggregationType.SUM,
                 expr="1",
+                agg_time_dimension="archived_at",
                 create_metric=True,
             )
         ],
