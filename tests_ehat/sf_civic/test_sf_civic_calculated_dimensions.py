@@ -620,6 +620,34 @@ def test_invalid_metric_of_top_level_dimension(
     assert any(message in text for text in messages), messages
 
 
+def test_advice_for_path_of_metric(sf_civic_manifest: PydanticSemanticManifest) -> None:
+    """If a permit has no default way to its neighborhood, the error is about the permits and not about their issuances."""
+    manifest = sf_civic_manifest.copy(deep=True)
+    models = {model.name: model for model in manifest.semantic_models}
+    (geo,) = (entity for entity in models["building_permits"].entities if entity.name == "geo")
+    geo.default_path_to = [name for name in geo.default_path_to if name != "neighborhood"]
+    models["building_permits"].no_default_path_to = ["neighborhood"]
+    (permits_filed,) = (metric for metric in manifest.metrics if metric.name == "permits_filed")
+    issuances = permits_filed.copy(deep=True, update={"name": "issuances", "label": None})
+    assert issuances.type_params.metric_aggregation_params is not None
+    issuances.type_params.metric_aggregation_params.semantic_model = "permit_issuance_events"
+    manifest.metrics = [*manifest.metrics, issuances]
+    definition = {
+        "name": "some_value",
+        "entity": "neighborhood",
+        "type": "categorical",
+        "metrics": ["issuances"],
+        "expr": "issuances",
+    }
+    manifest.dimensions = [PydanticTopLevelDimension.parse_obj(definition)]
+    messages = [issue.message for issue in TopLevelDimensionRule.validate_manifest(manifest)]
+    assert messages == [
+        "The dimension `some_value` isn't valid. `issuances` has no default path to `neighborhood`. It isn't clear "
+        "how to go on after `permit`. Add `default_path_to: [neighborhood]` to `parcel` in semantic model `building_permits` or "
+        "`geo` in semantic model `building_permits`, and remove `neighborhood` from `no_default_path_to` in `building_permits`."
+    ]
+
+
 @pytest.mark.parametrize(
     "table_name, date_column, metric_name, full_rebuild_required",
     (
