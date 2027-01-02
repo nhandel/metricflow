@@ -37,7 +37,7 @@ from ehat.sql.render.snowflake import SnowflakeSqlPlanRenderer
 from ehat.sql.render.sql_plan_renderer import DefaultSqlPlanRenderer
 from ehat_semantic_interfaces.references import SemanticModelReference
 from tests_ehat.integration.conftest import IntegrationTestHelpers
-from tests_ehat.integration.query_output.test_exists_dimensions import fail_if_an_optimizer_fails  # noqa: F401
+from tests_ehat.integration.query_output.test_aggregated_dimensions import fail_if_an_optimizer_fails  # noqa: F401
 from tests_ehat.integration.query_output.test_exists_filters import (
     _DAY_1,
     _DAY_2,

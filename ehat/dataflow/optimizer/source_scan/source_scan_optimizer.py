@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Set
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence
 
@@ -17,11 +18,13 @@ from ehat.dataflow.dataflow_plan_visitor import DataflowPlanNodeVisitor
 from ehat.dataflow.nodes.add_generated_uuid import AddGeneratedUuidColumnNode
 from ehat.dataflow.nodes.aggregate_simple_metric_inputs import AggregateSimpleMetricInputsNode
 from ehat.dataflow.nodes.alias_specs import AliasSpecsNode
+from ehat.dataflow.nodes.calculate_dimension import CalculateDimensionNode
 from ehat.dataflow.nodes.combine_aggregated_outputs import CombineAggregatedOutputsNode
 from ehat.dataflow.nodes.compute_conditional_simple_metrics import ComputeConditionalSimpleMetricsNode
 from ehat.dataflow.nodes.compute_metrics import ComputeMetricsNode
 from ehat.dataflow.nodes.constrain_time import ConstrainTimeRangeNode
 from ehat.dataflow.nodes.filter_elements import SelectorNode
+from ehat.dataflow.nodes.join_aggregated_dimensions import JoinAggregatedDimensionsNode
 from ehat.dataflow.nodes.join_conversion_events import JoinConversionEventsNode
 from ehat.dataflow.nodes.join_over_time import JoinOverTimeRangeNode
 from ehat.dataflow.nodes.join_to_base import JoinOnEntitiesNode
@@ -115,7 +118,13 @@ class SourceScanOptimizer(
     parents.
     """
 
-    def __init__(self) -> None:  # noqa: D107
+    def __init__(self, metric_names_to_keep_apart: Set[str] = frozenset()) -> None:
+        """Initializer.
+
+        Args:
+            metric_names_to_keep_apart: See `ComputeMetricsBranchCombiner`.
+        """
+        self._metric_names_to_keep_apart = metric_names_to_keep_apart
         self._node_to_result: Dict[DataflowPlanNode, OptimizeBranchResult] = {}
         self._branch_combiner_cache: ResultCache[
             tuple[DataflowPlanNode, DataflowPlanNode], ComputeMetricsBranchCombinerResult
@@ -227,7 +236,9 @@ class SourceScanOptimizer(
             # Try combining only if we haven't combined before.
             if not combined:
                 combiner = ComputeMetricsBranchCombiner(
-                    left_branch_node=left_branch, branch_combiner_cache=self._branch_combiner_cache
+                    left_branch_node=left_branch,
+                    branch_combiner_cache=self._branch_combiner_cache,
+                    metric_names_to_keep_apart=self._metric_names_to_keep_apart,
                 )
                 combiner_result: ComputeMetricsBranchCombinerResult = right_branch.accept(combiner)
                 if combiner_result.combined_branch is not None:
@@ -373,6 +384,16 @@ class SourceScanOptimizer(
         return self._default_base_output_handler(node)
 
     def visit_min_max_node(self, node: MinMaxNode) -> OptimizeBranchResult:  # noqa: D102
+        self._log_visit_node_type(node)
+        return self._default_base_output_handler(node)
+
+    def visit_join_aggregated_dimensions_node(  # noqa: D102
+        self, node: JoinAggregatedDimensionsNode
+    ) -> OptimizeBranchResult:
+        self._log_visit_node_type(node)
+        return self._default_base_output_handler(node)
+
+    def visit_calculate_dimension_node(self, node: CalculateDimensionNode) -> OptimizeBranchResult:  # noqa: D102
         self._log_visit_node_type(node)
         return self._default_base_output_handler(node)
 

@@ -11,6 +11,7 @@ from ehat_semantics.semantic_graph.attribute_resolution.attribute_recipe_step im
 )
 from ehat_semantics.semantic_graph.model_id import SemanticModelId
 from ehat_semantics.semantic_graph.nodes.node_labels import (
+    AggregatedRowsLabel,
     ComplexMetricLabel,
     ConfiguredEntityLabel,
     JoinedModelLabel,
@@ -33,6 +34,7 @@ from ehat_semantics.toolkit.ehat_graph.formatting.dot_attributes import (
 )
 from ehat_semantics.toolkit.ehat_graph.graph_labeling import EhatGraphLabel
 from ehat_semantics.toolkit.ehat_graph.node_descriptor import EhatGraphNodeDescriptor
+from ehat_semantics.toolkit.ehat_type_aliases import AnyLengthTuple
 from ehat_semantics.toolkit.singleton import Singleton
 from typing_extensions import override
 
@@ -92,6 +94,59 @@ class ConfiguredEntityNode(SemanticGraphNode, Singleton):
     @override
     def add_to_typed_collection(self, typed_collection: SemanticGraphNodeTypedCollection) -> None:
         typed_collection.configured_entity_nodes.add(self)
+
+
+@fast_frozen_dataclass(order=False)
+class AggregatedRowsNode(SemanticGraphNode, Singleton):
+    """The rows of a semantic model with one row for each entity, e.g. the tags of each `order`.
+
+    It only leads to the dimensions with a `measure` for that entity. It's not a `ConfiguredEntityNode`, as that leads to
+    the rows themselves, which there can be in the same semantic model. e.g. the number of reports for the `manager` of an
+    employee.
+    """
+
+    entity_name: str
+    model_id: SemanticModelId
+    # The roles of the entity. After a join by one of them, e.g. `payer`, a `customer` is the payer again, so the dimensions
+    # already have the name of the role.
+    roles: AnyLengthTuple[str]
+
+    @classmethod
+    def get_instance(  # noqa: D102
+        cls, entity_name: str, model_id: SemanticModelId, roles: AnyLengthTuple[str]
+    ) -> AggregatedRowsNode:
+        return cls._get_instance(entity_name=entity_name, model_id=model_id, roles=roles)
+
+    @cached_property
+    @override
+    def comparison_key(self) -> ComparisonKey:
+        return (self.entity_name, self.model_id)
+
+    @cached_property
+    @override
+    def node_descriptor(self) -> EhatGraphNodeDescriptor:
+        return EhatGraphNodeDescriptor(
+            node_name=f"AggregatedRows({self.model_id}.{self.entity_name})",
+            cluster_name=ClusterNameFactory.CONFIGURED_ENTITY,
+        )
+
+    @cached_property
+    @override
+    def labels(self) -> OrderedSet[EhatGraphLabel]:
+        return FrozenOrderedSet((AggregatedRowsLabel.get_instance(),))
+
+    @cached_property
+    @override
+    def recipe_step_to_append(self) -> AttributeRecipeStep:
+        return AttributeRecipeStep(
+            add_entity_link=self.entity_name,
+            add_dunder_name_element=self.entity_name,
+            deny_after_entity_links=self.roles or None,
+        )
+
+    @override
+    def add_to_typed_collection(self, typed_collection: SemanticGraphNodeTypedCollection) -> None:
+        typed_collection.aggregated_rows_nodes.add(self)
 
 
 @fast_frozen_dataclass(order=False)

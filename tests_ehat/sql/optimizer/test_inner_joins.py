@@ -16,7 +16,7 @@ from ehat_semantics.sql.sql_exprs import (
 )
 from ehat_semantics.sql.sql_join_type import SqlJoinType
 
-from ehat.protocols.sql_client import SqlClient
+from ehat.protocols.sql_client import SqlClient, SqlEngine
 from ehat.sql.optimizer.inner_joins import SqlInnerJoinOptimizer
 from ehat.sql.sql_plan import SqlPlan, SqlSelectColumn
 from ehat.sql.sql_select_node import SqlJoinDescription, SqlSelectStatementNode
@@ -121,6 +121,8 @@ def _trips_with_stations_and_cities(where: Optional[str], city_join_type: SqlJoi
 )
 def test_where(sql_client: SqlClient, where: Optional[str], expected_join_types: Tuple[SqlJoinType, ...]) -> None:
     """The join changes only if the WHERE can't be true for a row without a match."""
+    if where is not None and "INTERVAL '" in where and sql_client.sql_engine_type is SqlEngine.BIGQUERY:
+        pytest.skip("BigQuery doesn't support an interval as text")
     _check(sql_client, _trips_with_stations_and_cities(where, city_join_type=_LEFT), expected_join_types)
 
 

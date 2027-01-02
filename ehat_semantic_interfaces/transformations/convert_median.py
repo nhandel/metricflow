@@ -99,7 +99,7 @@ class ConvertMedianToPercentileRule(ConvertMedianMetricToPercentile):
     @staticmethod
     def transform_model(semantic_manifest: PydanticSemanticManifest) -> PydanticSemanticManifest:  # noqa: D102
         for semantic_model in semantic_manifest.semantic_models:
-            for measure in semantic_model.measures:
+            for measure in semantic_model.measures_without_dimension:
                 if measure.agg == AggregationType.MEDIAN:
                     measure.agg = ConvertMedianToPercentileRule.TRANSFORMED_AGG_TYPE
 

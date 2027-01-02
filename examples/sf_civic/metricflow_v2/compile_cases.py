@@ -29,6 +29,7 @@ from metricflow_sql.schemas.bundle import Bundle, bundle_dialect, bundle_normali
 logger = logging.getLogger(__name__)
 
 TEST_DIRECTORY = Path(__file__).resolve().parents[3] / "tests_ehat" / "sf_civic"
+CALCULATED_DIMENSIONS = Path(__file__).resolve().parents[1] / "calculated_dimensions.yml"
 # The test replaces this name with the schema that holds the made-up rows.
 SCHEMA = "sf_civic_source"
 DIALECT = "duckdb"
@@ -131,6 +132,18 @@ def compile_cases() -> dict[str, dict[str, str]]:
     for item in (*manifest["semantic_models"], *manifest["project_configuration"]["time_spines"]):
         alias = item["node_relation"]["alias"]
         item["node_relation"] = {"alias": alias, "schema_name": SCHEMA, "relation_name": f"{SCHEMA}.{alias}"}
+
+    # MetricFlow v2 doesn't know dimensions that are calculated from many rows, or the measures that are only for those.
+    calculated_dimensions = yaml.safe_load(CALCULATED_DIMENSIONS.read_text())
+    for semantic_model in manifest["semantic_models"]:
+        added_measures = calculated_dimensions.get(semantic_model["name"], {}).get("measures", ())
+        added_names = {measure["name"] for measure in added_measures}
+        semantic_model["measures"] = [
+            measure for measure in semantic_model.get("measures", ()) if measure["name"] not in added_names
+        ]
+        semantic_model["dimensions"] = [
+            dimension for dimension in semantic_model.get("dimensions", ()) if "measure" not in dimension
+        ]
 
     saved_queries = {query["name"]: query for query in manifest["saved_queries"]}
     # A saved query has no way to ask for only the first and last value.

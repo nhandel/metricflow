@@ -58,7 +58,13 @@ class TimeDimensionSubgraphGenerator(SemanticSubgraphGenerator):
         model_id = SemanticModelId.get_instance(model_name=lookup.semantic_model.name)
         semantic_model_node = JoinedModelNode.get_instance(model_id)
 
+        # These aren't dates of the rows, see `AggregatedDimensionSubgraphGenerator`.
+        aggregated_dimension_names = {
+            dimension.name for dimension in lookup.semantic_model.dimensions if dimension.measure is not None
+        }
         for time_dimension_name, time_grain in lookup.time_dimension_name_to_grain.items():
+            if time_dimension_name in aggregated_dimension_names:
+                continue
             time_dimension_node = TimeDimensionNode.get_instance(time_dimension_name)
             edge_list.append(
                 EntityRelationshipEdge.create(

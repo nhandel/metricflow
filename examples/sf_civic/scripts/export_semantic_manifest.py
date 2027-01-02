@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """Write the semantic manifest that ehat's tests use, from the one that `dbt parse` generates.
 
-Adds the roles in `roles.yml` and the join paths in `default_paths.yml`, which dbt doesn't know. Drops empty fields and the
-database name, so the file is small and doesn't depend on a warehouse. With `--check`, fails if the file in the repository is
-out of date instead of writing it.
+Adds the roles in `roles.yml`, the join paths in `default_paths.yml` and the dimensions in `calculated_dimensions.yml` and
+`top_level_dimensions.yml`, which dbt doesn't know. Drops empty fields and the database name, so the file is small and doesn't
+depend on a warehouse. With `--check`, fails if the file in the repository is out of date instead of writing it.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 from typing import Any
 
 import yaml
@@ -20,6 +20,8 @@ EXAMPLE_DIR = Path(__file__).resolve().parent.parent
 DBT_MANIFEST = EXAMPLE_DIR / "dbt_project" / "target" / "semantic_manifest.json"
 DEFAULT_PATHS = EXAMPLE_DIR / "default_paths.yml"
 ROLES = EXAMPLE_DIR / "roles.yml"
+CALCULATED_DIMENSIONS = EXAMPLE_DIR / "calculated_dimensions.yml"
+TOP_LEVEL_DIMENSIONS = EXAMPLE_DIR / "top_level_dimensions.yml"
 TEST_MANIFEST = EXAMPLE_DIR.parent.parent / "tests_ehat" / "sf_civic" / "semantic_manifest.json"
 
 
@@ -72,8 +74,16 @@ def add_default_paths(manifest: dict[str, Any], decisions: dict[str, Any]) -> No
         metrics[metric_name]["default_paths"] = default_paths
 
 
+def add_calculated_dimensions(manifest: dict[str, Any], model_name_to_elements: dict[str, Any]) -> None:
+    """Add dimensions with a `measure`, and the new measures, to the semantic models. Fails for a model that doesn't exist."""
+    semantic_models = {semantic_model["name"]: semantic_model for semantic_model in manifest["semantic_models"]}
+    for model_name, elements in model_name_to_elements.items():
+        semantic_models[model_name]["measures"] += elements.get("measures", [])
+        semantic_models[model_name]["dimensions"] += elements.get("dimensions", [])
+
+
 def render(manifest: dict[str, Any]) -> str:
-    """The manifest as JSON, with one line per semantic model, metric and saved query so that diffs are readable."""
+    """The manifest as JSON, with one line per semantic model, metric, dimension and saved query so that diffs are readable."""
     for semantic_model in manifest["semantic_models"]:
         relation = semantic_model["node_relation"]
         semantic_model["node_relation"] = {"alias": relation["alias"], "schema_name": relation["schema_name"]}
@@ -84,7 +94,7 @@ def render(manifest: dict[str, Any]) -> str:
         relation = time_spine["node_relation"]
         time_spine["node_relation"] = {"alias": relation["alias"], "schema_name": relation["schema_name"]}
     sections = []
-    for key in ("semantic_models", "metrics", "saved_queries"):
+    for key in ("semantic_models", "metrics", "dimensions", "saved_queries"):
         items = sorted((without_empty_fields(item) for item in manifest[key]), key=lambda item: item["name"])
         lines = ",\n".join(json.dumps(item, ensure_ascii=False) for item in items)
         sections.append(f'"{key}": [\n{lines}\n]')
@@ -102,6 +112,10 @@ def main() -> None:
     manifest = json.loads(args.dbt_manifest.read_text())
     add_roles(manifest, yaml.safe_load(ROLES.read_text()))
     add_default_paths(manifest, yaml.safe_load(DEFAULT_PATHS.read_text()))
+    add_calculated_dimensions(manifest, yaml.safe_load(CALCULATED_DIMENSIONS.read_text()))
+    manifest["dimensions"] = [
+        document["dimension"] for document in yaml.safe_load_all(TOP_LEVEL_DIMENSIONS.read_text())
+    ]
     rendered = render(manifest)
     if not args.check:
         TEST_MANIFEST.write_text(rendered)

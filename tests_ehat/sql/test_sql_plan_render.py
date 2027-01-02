@@ -19,7 +19,11 @@ from ehat_semantics.sql.sql_table import SqlTable
 from ehat_semantics.test_helpers.config_helpers import EhatTestConfiguration
 
 from ehat.protocols.sql_client import SqlClient
+from ehat.sql.render.big_query import BigQuerySqlPlanRenderer
+from ehat.sql.render.postgres import PostgresSQLSqlPlanRenderer
+from ehat.sql.render.sql_plan_renderer import SqlPlanRenderer
 from ehat.sql.sql_plan import (
+    SqlPlan,
     SqlSelectColumn,
 )
 from ehat.sql.sql_select_node import SqlJoinDescription, SqlOrderByDescription, SqlSelectStatementNode
@@ -327,3 +331,51 @@ def test_render_limit(  # noqa: D103
         plan_id="plan0",
         sql_client=sql_client,
     )
+
+
+@pytest.mark.parametrize(
+    "renderer, expected_where",
+    (
+        pytest.param(
+            PostgresSQLSqlPlanRenderer(),
+            "WHERE EXISTS (\n  SELECT 1\n  FROM demo.shops b\n  WHERE shop = 'north' OR ds = '2020-02-10' -- note\n)",
+            id="postgres",
+        ),
+        # BigQuery refuses an `EXISTS` without an equality between a column of each table.
+        pytest.param(
+            BigQuerySqlPlanRenderer(),
+            "WHERE (\n  SELECT COUNTIF(\n    shop = 'north' OR ds = '2020-02-10' -- note\n  )\n  FROM demo.shops b\n) > 0",
+            id="bigquery",
+        ),
+    ),
+)
+@pytest.mark.parametrize("has_other_filter", (False, True))
+def test_semi_join(renderer: SqlPlanRenderer, expected_where: str, has_other_filter: bool) -> None:
+    """Engines without a semi-join look for a match in the WHERE. A comment in the filter doesn't hide what follows."""
+    sql = renderer.render_sql_plan(
+        SqlPlan(
+            SqlSelectStatementNode.create(
+                description="test",
+                select_columns=(
+                    SqlSelectColumn(
+                        expr=SqlColumnReferenceExpression.create(SqlColumnReference("a", "ds")), column_alias="ds"
+                    ),
+                ),
+                from_source=SqlTableNode.create(SqlTable(schema_name="demo", table_name="days")),
+                from_source_alias="a",
+                join_descs=(
+                    SqlJoinDescription(
+                        right_source=SqlTableNode.create(SqlTable(schema_name="demo", table_name="shops")),
+                        right_source_alias="b",
+                        join_type=SqlJoinType.SEMI,
+                        on_condition=SqlStringExpression.create("shop = 'north' OR ds = '2020-02-10' -- note"),
+                    ),
+                ),
+                where=SqlStringExpression.create("ds > '2020-02-01' OR ds IS NULL") if has_other_filter else None,
+            )
+        )
+    ).sql
+    if has_other_filter:
+        expected_where += "\n  AND (\n    ds > '2020-02-01' OR ds IS NULL\n  )"
+    if not sql.endswith(f"FROM demo.days a\n{expected_where}"):
+        pytest.fail(f"Expected {expected_where}, got:\n{sql}")

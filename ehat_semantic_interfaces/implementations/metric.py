@@ -192,6 +192,7 @@ class PydanticMetricAggregationParams(HashableBaseModel):
     agg_params: Optional[PydanticMeasureAggregationParameters]
     agg_time_dimension: Optional[str]
     non_additive_dimension: Optional[PydanticNonAdditiveDimensionParameters]
+    where: Optional[str] = None
 
 
 class PydanticMetricTypeParams(HashableBaseModel):
@@ -378,4 +379,5 @@ class PydanticMetric(HashableBaseModel, ModelWithMetadataParsing, ProtocolHint[M
             agg_params=agg_params,
             agg_time_dimension=measure.agg_time_dimension,
             non_additive_dimension=non_additive_dimension,
+            where=measure.where,
         )

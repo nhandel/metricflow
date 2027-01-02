@@ -1,0 +1,380 @@
+# Dimensions with a `measure`, such as one value for each permit that is calculated from its inspections.
+
+- name: value_from_many_rows
+  about: "One value for each permit from its inspections. permit_0 failed one and then passed, permit_1 passed, and three have no result."
+  metrics: [permits_filed]
+  group_by: [permit__has_failed_inspection, permit__latest_inspection_result]
+  columns: [permit__has_failed_inspection, permit__latest_inspection_result, permits_filed]
+  rows:
+    - [false, null, 3]
+    - [false, "PASSED", 1]
+    - [true, "PASSED", 1]
+  metricflow_v2:
+    cause: converter
+    about: "MetricFlow v2 has no dimension that is calculated from the rows of another table."
+
+- name: date_from_many_rows
+  about: "The month of the first inspection. Two permits have none."
+  metrics: [permits_filed]
+  group_by: [permit__first_inspection_date__month]
+  columns: [permit__first_inspection_date__month, permits_filed]
+  rows:
+    - [2026-01-01, 2]
+    - [2026-03-01, 1]
+    - [null, 2]
+  metricflow_v2:
+    cause: converter
+    about: "As in value_from_many_rows."
+
+- name: value_from_many_rows_in_filter
+  about: "The three inspections of the permits that failed one, including the one that passed, and those of permit_9."
+  metrics: [dbi_inspection_lines_total]
+  where:
+    - "{{ Dimension('permit__has_failed_inspection') }}"
+  columns: [dbi_inspection_lines_total]
+  rows:
+    - [3]
+  metricflow_v2:
+    cause: converter
+    about: "As in value_from_many_rows."
+
+- name: value_from_many_rows_without_metric
+  about: "All permits and inspections. permit_9 has only inspections, and still has its own value. The complaint has no permit."
+  group_by: [dbi_inspection, permit, permit__has_failed_inspection]
+  columns: [dbi_inspection, permit, permit__has_failed_inspection]
+  rows:
+    - ["inspection_0", "permit_0", true]
+    - ["inspection_1", "permit_0", true]
+    - ["inspection_2", "permit_1", false]
+    - ["inspection_3", "permit_2", false]
+    - ["inspection_4", "permit_9", true]
+    - ["inspection_5", null, false]
+    - [null, "permit_3", false]
+    - [null, "permit_4", false]
+  metricflow_v2:
+    cause: converter
+    about: "As in value_from_many_rows."
+
+- name: count_of_some_rows
+  about: "permit_0 passed its second site visit. permit_2 has one line that isn't a visit, so it has 0, like the two permits without inspections."
+  metrics: [permits_filed]
+  group_by: [permit__first_passed_inspection, permit__number_of_site_visits]
+  columns: [permit__first_passed_inspection, permit__number_of_site_visits, permits_filed]
+  rows:
+    - ["inspection_1", 2, 1]
+    - ["inspection_2", 1, 1]
+    - [null, 0, 3]
+  metricflow_v2:
+    cause: converter
+    about: "As in value_from_many_rows."
+
+- name: count_for_rows_without_a_permit
+  about: "permit_9 has one site visit, although it isn't in the permits. The complaint has no permit, so its number is empty and not 0."
+  metrics: [dbi_inspection_lines_total]
+  group_by: [permit__number_of_site_visits]
+  columns: [permit__number_of_site_visits, dbi_inspection_lines_total]
+  rows:
+    - [0, 1]
+    - [1, 2]
+    - [2, 2]
+    - [null, 1]
+  metricflow_v2:
+    cause: converter
+    about: "As in value_from_many_rows."
+
+- name: value_from_many_rows_through_another_table
+  about: "Mission has one parking meter, and Marina has none. One crash has no intersection, so its number is empty and not 0."
+  metrics: [traffic_crashes]
+  group_by: [intersection__neighborhood__number_of_parking_meters]
+  columns: [intersection__neighborhood__number_of_parking_meters, traffic_crashes]
+  rows:
+    - [0, 2]
+    - [1, 2]
+    - [null, 1]
+  metricflow_v2:
+    cause: converter
+    about: "As in value_from_many_rows."
+
+- name: value_from_many_rows_for_two_tables
+  about: "Permits and inspections have the same value for the same permit. The complaint has no permit, so it's false."
+  metrics: [permits_filed, dbi_inspection_lines_total]
+  group_by: [permit__has_failed_inspection]
+  columns: [permit__has_failed_inspection, permits_filed, dbi_inspection_lines_total]
+  rows:
+    - [false, 4, 3]
+    - [true, 1, 3]
+  metricflow_v2:
+    cause: converter
+    about: "As in value_from_many_rows."
+
+- name: value_from_many_rows_in_exists
+  about: "The permits in places with a permit that failed an inspection. That's Castro, because of permit_0."
+  metrics: [permits_filed]
+  group_by: [permit]
+  where:
+    - "EXISTS(geo__building_permits WHERE has_failed_inspection)"
+  columns: [permit, permits_filed]
+  rows:
+    - ["permit_0", 1]
+    - ["permit_3", 1]
+  metricflow_v2:
+    cause: converter
+    about: "MetricFlow v2 has no `EXISTS` for the rows of another table."
+
+- name: value_from_many_rows_next_to_another_field
+  about: "The permits in places with an inspection of an issued permit that never failed one. That's Mission, because of permit_1."
+  metrics: [permits_filed]
+  group_by: [permit]
+  where:
+    - "EXISTS(geo__dbi_inspection_lines WHERE permit__permit_status = 'issued' AND NOT permit__has_failed_inspection)"
+  columns: [permit, permits_filed]
+  rows:
+    - ["permit_1", 1]
+    - ["permit_2", 1]
+  metricflow_v2:
+    cause: converter
+    about: "As in value_from_many_rows_in_exists."
+
+- name: value_from_many_rows_in_each
+  about: "Crashes by the permits in the same place. Castro has permits with and without a failed inspection, so its crash counts in both groups. Two crashes have no place with permits."
+  metrics: [traffic_crashes]
+  group_by: ["EACH(geo__building_permits.has_failed_inspection)"]
+  columns: [each_geo__building_permits__has_failed_inspection, traffic_crashes]
+  rows:
+    - [false, 3]
+    - [true, 1]
+    - [null, 2]
+  metricflow_v2:
+    cause: converter
+    about: "MetricFlow v2 has no `EACH` for the rows of another table."
+
+- name: average_of_many_rows
+  about: "Calls in Mission took 1 and 2 minutes, and those in Castro 3 and 4. permit_4 has no place."
+  metrics: [permits_filed]
+  group_by: [geo__average_response_minutes]
+  columns: [geo__average_response_minutes, permits_filed]
+  rows:
+    - [1.5, 2]
+    - [3.5, 2]
+    - [null, 1]
+  metricflow_v2:
+    cause: converter
+    about: "As in value_from_many_rows."
+
+- name: average_of_many_rows_in_filter
+  about: "Without the decimals, the average of Mission is 1, and its two permits are missing."
+  metrics: [permits_filed]
+  where:
+    - "{{ Dimension('geo__average_response_minutes') }} > 1.4"
+  columns: [permits_filed]
+  rows:
+    - [4]
+  metricflow_v2:
+    cause: converter
+    about: "As in value_from_many_rows."
+
+- name: percentiles_of_many_rows
+  about: "The South has calls of 60, 120 and 1000 seconds, and one without a time. The 90th percentile is between the last two: 120 + 0.8 * 880. Central has 180 and 240, and the Northwest has no calls."
+  group_by: [tenant, tenant__median_response_seconds, tenant__p90_response_seconds]
+  columns: [tenant, tenant__median_response_seconds, tenant__p90_response_seconds]
+  rows:
+    - ["tenant_central", 210, 234]
+    - ["tenant_nw", null, null]
+    - ["tenant_south", 120, 824]
+  metricflow_v2:
+    cause: converter
+    about: "As in value_from_many_rows."
+
+- name: same_measure_in_metric_and_dimension
+  about: "The South has four calls, and one has no time. The metrics and the dimensions use the same two measures."
+  metrics: [fire_response_timed, fire_response_seconds_p90]
+  group_by: [tenant, tenant__number_of_timed_calls, tenant__p90_response_seconds]
+  columns: [tenant, tenant__number_of_timed_calls, tenant__p90_response_seconds, fire_response_timed, fire_response_seconds_p90]
+  rows:
+    - ["tenant_central", 2, 234, 2, 234]
+    - ["tenant_south", 3, 824, 3, 824]
+  metricflow_v2:
+    cause: converter
+    about: "As in value_from_many_rows."
+- name: top_level_dimension
+  about: "permit_0 failed one, permit_1 is issued, and the others had no site visit. permit_2 only has a line that isn't a visit."
+  metrics: [permits_filed]
+  group_by: [permit__inspection_state]
+  columns: [permit__inspection_state, permits_filed]
+  rows:
+    - ["failed", 1]
+    - ["issued", 1]
+    - ["not visited", 3]
+  metricflow_v2:
+    cause: converter
+    about: "MetricFlow v2 has no dimension that is calculated from other dimensions."
+
+- name: top_level_dimension_for_rows_without_a_permit
+  about: "permit_9 isn't in the permits, but it failed an inspection. The complaint has no permit, so its state is empty."
+  metrics: [dbi_inspection_lines_total]
+  group_by: [permit__inspection_state]
+  columns: [permit__inspection_state, dbi_inspection_lines_total]
+  rows:
+    - ["failed", 3]
+    - ["issued", 1]
+    - ["not visited", 1]
+    - [null, 1]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
+
+- name: top_level_dimension_through_another_table_and_in_filter
+  about: "Mission has a parking meter and Marina has none. The crash without an intersection isn't in either group."
+  metrics: [traffic_crashes]
+  group_by: [intersection__neighborhood__has_parking_meters]
+  where:
+    - "{{ Dimension('intersection__neighborhood__has_parking_meters') }} IS NOT NULL"
+  columns: [intersection__neighborhood__has_parking_meters, traffic_crashes]
+  rows:
+    - [false, 2]
+    - [true, 2]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
+
+- name: top_level_dimension_without_metric
+  about: "Each permit in the permits with its state, without permit_9, as that one only has inspections."
+  group_by: [permit, permit__inspection_state]
+  columns: [permit, permit__inspection_state]
+  rows:
+    - ["permit_0", "failed"]
+    - ["permit_1", "issued"]
+    - ["permit_2", "not visited"]
+    - ["permit_3", "not visited"]
+    - ["permit_4", "not visited"]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
+
+- name: top_level_dimension_by_fiscal_quarter
+  about: "permit_0 was filed in December, which is in the city's second fiscal quarter."
+  metrics: [permits_filed]
+  group_by: [metric_time__sf_fiscal_quarter, permit__inspection_state]
+  columns: [metric_time__sf_fiscal_quarter, permit__inspection_state, permits_filed]
+  rows:
+    - [2025-10-01, "failed", 1]
+    - [2026-01-01, "issued", 1]
+    - [2026-01-01, "not visited", 3]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
+
+- name: top_level_dimension_next_to_an_input
+  about: "Two metrics of the same permits, with the state and the status that it uses. permit_3 isn't issued."
+  metrics: [permits_filed, permit_effective_cost_usd]
+  group_by: [permit__inspection_state, permit__permit_status]
+  columns: [permit__inspection_state, permit__permit_status, permits_filed, permit_effective_cost_usd]
+  rows:
+    - ["failed", "issued", 1, 1000.0]
+    - ["issued", "issued", 1, 200.0]
+    - ["not visited", "filed", 1, 4.0]
+    - ["not visited", "issued", 2, 30.5]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
+
+- name: top_level_dimension_for_previous_month
+  about: "Both places with payments have parking meters. txn_4 has no place, so the filter leaves it out, also for the next month."
+  metrics: [parking_revenue_usd, parking_revenue_prev_month]
+  group_by: [metric_time__month, geo__neighborhood__has_parking_meters]
+  where:
+    - "{{ Dimension('geo__neighborhood__has_parking_meters') }} IS NOT NULL"
+  columns: [metric_time__month, geo__neighborhood__has_parking_meters, parking_revenue_usd, parking_revenue_prev_month]
+  rows:
+    - [2026-01-01, true, 15.5, null]
+    - [2026-02-01, true, 4.25, 15.5]
+    - [2026-03-01, true, null, 4.25]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
+
+- name: top_level_dimension_in_filter_of_running_total
+  about: "As in rolling_seven_days, without case_4 from February 2, as it has no place."
+  metrics: [rolling_7d_cases_311]
+  group_by: [metric_time__day]
+  time_range: [2026-02-01, 2026-02-10]
+  where:
+    - "{{ Dimension('geo__neighborhood__has_parking_meters') }}"
+  columns: [metric_time__day, rolling_7d_cases_311]
+  rows:
+    - [2026-02-01, 3]
+    - [2026-02-02, 3]
+    - [2026-02-03, 3]
+    - [2026-02-04, 3]
+    - [2026-02-05, 3]
+    - [2026-02-06, 2]
+    - [2026-02-07, 1]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
+
+- name: top_level_dimension_from_metric
+  about: "Permits in Mission cost 230, and Marina has none. The crashes at the two intersections get the values, and crash_4 has none."
+  metrics: [traffic_crashes]
+  group_by: [intersection__neighborhood__building_activity]
+  columns: [intersection__neighborhood__building_activity, traffic_crashes]
+  rows:
+    - ["none", 2]
+    - ["some", 2]
+    - [null, 1]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
+
+- name: top_level_dimension_from_metric_in_query
+  about: "Castro's permits cost 1000 in December and 4 in February. It's `high` in both, as the value is over all time. permit_4 has no place."
+  metrics: [permit_effective_cost_usd, permits_filed]
+  group_by: [metric_time__month, geo__neighborhood__building_activity]
+  columns: [metric_time__month, geo__neighborhood__building_activity, permit_effective_cost_usd, permits_filed]
+  rows:
+    - [2025-12-01, "high", 1000.0, 1]
+    - [2026-01-01, "some", 230.0, 2]
+    - [2026-02-01, "high", 4.0, 1]
+    - [2026-02-01, null, 0.5, 1]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
+
+- name: top_level_dimension_from_ratio_and_dimension
+  about: "Both cases in Mission are closed, and the one in Castro isn't. Marina has no cases and no parking meters."
+  metrics: [traffic_crashes]
+  group_by: [intersection__neighborhood__case_handling, geo__neighborhood__case_handling]
+  columns: [intersection__neighborhood__case_handling, geo__neighborhood__case_handling, traffic_crashes]
+  rows:
+    - ["fast", "fast", 1]
+    - ["quiet", "fast", 1]
+    - ["quiet", "slow", 1]
+    - [null, null, 1]
+    - ["fast", null, 1]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
+
+- name: top_level_dimension_from_metric_in_filter
+  about: "case_1 and case_3 are in Mission."
+  metrics: [cases_311_opened]
+  where:
+    - "{{ Dimension('geo__neighborhood__building_activity') }} = 'some'"
+  columns: [cases_311_opened]
+  rows:
+    - [2]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
+
+- name: top_level_dimension_from_metric_without_metric
+  about: "Every neighborhood has a value. Marina has no permits, cases or parking meters."
+  group_by: [neighborhood, neighborhood__building_activity, neighborhood__case_handling]
+  columns: [neighborhood, neighborhood__building_activity, neighborhood__case_handling]
+  rows:
+    - ["castro", "high", "slow"]
+    - ["marina", "none", "quiet"]
+    - ["mission", "some", "fast"]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."

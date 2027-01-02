@@ -73,6 +73,7 @@ from ehat.plan_conversion.to_sql_plan.output_column_orderer import (
 from ehat.protocols.sql_client import SqlClient
 from ehat.sql.optimizer.optimization_levels import SqlOptimizationLevel
 from ehat.sql.render.sql_plan_renderer import SqlPlanRenderResult
+from ehat_semantic_interfaces.aggregated_dimensions import find_measure
 from ehat_semantic_interfaces.enum_extension import assert_values_exhausted
 from ehat_semantic_interfaces.implementations.elements.dimension import PydanticDimensionTypeParams
 from ehat_semantic_interfaces.implementations.filters.where_filter import PydanticWhereFilter
@@ -509,6 +510,7 @@ class EhatEngine(AbstractEhatEngine):
             node_output_resolver=node_output_resolver,
             source_node_builder=source_node_builder,
             dataflow_plan_builder_cache=self._dataflow_plan_builder_cache,
+            engine_features=self._sql_client.sql_engine_type.features,
         )
         self._to_sql_plan_converter = DataflowToSqlPlanConverter(
             column_association_resolver=self._column_association_resolver,
@@ -744,6 +746,11 @@ class EhatEngine(AbstractEhatEngine):
         return sorted(set(dimensions), key=lambda x: x.default_search_and_sort_attribute)
 
     def _create_dimension_from_spec(self, annotated_spec: AnnotatedSpec) -> Sequence[Dimension]:
+        top_level_dimension = self._semantic_manifest_lookup.top_level_dimension_lookup.find_for_spec(
+            annotated_spec.spec
+        )
+        if top_level_dimension is not None:
+            return (Dimension.from_top_level_dimension(top_level_dimension, annotated_spec.spec.entity_links),)
         dimensions: list[Dimension] = []
         for origin_semantic_model_reference in annotated_spec.origin_semantic_model_references:
             assert (
@@ -761,12 +768,14 @@ class EhatEngine(AbstractEhatEngine):
                     )
                 )
 
+            manifest_dimension = SemanticModelHelper.get_dimension_from_semantic_model(
+                semantic_model=semantic_model,
+                dimension_reference=DimensionReference(annotated_spec.element_name),
+            )
             dimensions.append(
                 Dimension.from_pydantic(
-                    pydantic_dimension=SemanticModelHelper.get_dimension_from_semantic_model(
-                        semantic_model=semantic_model,
-                        dimension_reference=DimensionReference(annotated_spec.element_name),
-                    ),
+                    pydantic_dimension=manifest_dimension,
+                    measure=find_measure(semantic_model, manifest_dimension.measure),
                     entity_links=annotated_spec.spec.entity_links,
                     semantic_model_reference=origin_semantic_model_reference,
                 )
@@ -784,16 +793,34 @@ class EhatEngine(AbstractEhatEngine):
             dimensions = self.simple_dimensions_for_metrics(metric_names=metric_names)
         else:
             semantic_model_lookup = self._semantic_manifest_lookup.semantic_model_lookup
+            aggregated_dimension_lookup = self._semantic_manifest_lookup.aggregated_dimension_lookup
             for dimension_reference in semantic_model_lookup.get_dimension_references():
                 for semantic_model in semantic_model_lookup.get_semantic_models_for_dimension(dimension_reference):
-                    dimension = Dimension.from_pydantic(
-                        pydantic_dimension=SemanticModelHelper.get_dimension_from_semantic_model(
-                            semantic_model=semantic_model, dimension_reference=dimension_reference
-                        ),
-                        entity_links=(SemanticModelHelper.resolved_primary_entity(semantic_model),),
-                        semantic_model_reference=semantic_model.reference,
+                    manifest_dimension = SemanticModelHelper.get_dimension_from_semantic_model(
+                        semantic_model=semantic_model, dimension_reference=dimension_reference
                     )
-                    dimensions.append(dimension)
+                    entity_references: Sequence[EntityReference]
+                    if manifest_dimension.measure is None:
+                        entity_references = (SemanticModelHelper.resolved_primary_entity(semantic_model),)
+                    else:
+                        entity_references = aggregated_dimension_lookup.get_query_entities(
+                            SemanticModelElementReference(semantic_model.name, manifest_dimension.name)
+                        )
+                    dimensions.extend(
+                        Dimension.from_pydantic(
+                            pydantic_dimension=manifest_dimension,
+                            measure=find_measure(semantic_model, manifest_dimension.measure),
+                            entity_links=(entity_reference,),
+                            semantic_model_reference=semantic_model.reference,
+                        )
+                        for entity_reference in entity_references
+                    )
+            top_level_dimension_lookup = self._semantic_manifest_lookup.top_level_dimension_lookup
+            for top_level_dimension in self._semantic_manifest_lookup.semantic_manifest.dimensions:
+                dimensions.extend(
+                    Dimension.from_top_level_dimension(top_level_dimension, (entity_reference,))
+                    for entity_reference in top_level_dimension_lookup.get_query_entities(top_level_dimension)
+                )
 
         def sort_dimensions(dimension: Dimension) -> tuple[str, ...]:
             if order_by == GroupByOrderByAttribute.DUNDER_NAME:
@@ -905,6 +932,10 @@ class EhatEngine(AbstractEhatEngine):
                     *semantic_model.entities,
                 )
                 (element,) = (item for item in elements if item.reference.element_name == field.element_name)
+                name_to_measure = {
+                    dimension.name: find_measure(semantic_model, dimension.measure)
+                    for dimension in semantic_model.dimensions
+                }
                 each_text = f"EACH({name}.{field.name})"
                 dimensions.append(
                     Dimension(
@@ -918,6 +949,7 @@ class EhatEngine(AbstractEhatEngine):
                         semantic_model_reference=field.model_reference,
                         config=element.config,
                         expr=element.expr,
+                        measure=name_to_measure.get(field.element_name),
                         label=element.label,
                         groups_can_overlap=True,
                     )
@@ -1092,6 +1124,15 @@ class EhatEngine(AbstractEhatEngine):
         # The dimensions have the name of the entity in their own semantic model. With a role, that's another name. e.g. if a
         # `buyer` is a `user`, `buyer__country` is the dimension `user__country`.
         entity_reference = EntityReference(structured_name.entity_link_names[0])
+        aggregated_dimension_lookup = self._semantic_manifest_lookup.aggregated_dimension_lookup
+        if aggregated_dimension_lookup.find(entity_reference, structured_name.element_name) is not None:
+            return True
+        top_level_dimension_lookup = self._semantic_manifest_lookup.top_level_dimension_lookup
+        if any(
+            dimension.name == structured_name.element_name
+            for dimension in top_level_dimension_lookup.get_for_query_entity(entity_reference.element_name)
+        ):
+            return True
         return any(
             StructuredLinkableSpecName(
                 entity_link_names=(possible_entity_reference.element_name,), element_name=structured_name.element_name

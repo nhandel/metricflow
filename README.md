@@ -135,37 +135,184 @@ field of its order. The time range of a query is about the metric, and not about
 `EhatEngine.list_collections(metric_names)` returns the names and fields that can be used. Not available: models with
 validity windows or partitions, and an `EXISTS` in another one. `EXISTS (SELECT ...)` goes to the warehouse unchanged.
 
-To filter by a number of rows, use a metric: `{{ Metric('tag_count', ['order']) }} >= 3`.
+To filter by a number of rows, use a [dimension with `agg: count`](#calculate-one-value-for-each-order), or a metric:
+`{{ Metric('tag_count', ['order']) }} >= 3`.
 
 ## Group by rows in another table
 
 There are two ways. A dimension such as `is_gift` splits the orders into two groups that add up to the total, and `EACH` has a
 row for each tag, where an order can be in many of them.
 
-### Compare gift orders with the rest
+### Calculate one value for each order
 
-Define a dimension in the model of the orders. `EXISTS` means the same there as in a filter:
+Put the calculation in a measure of the model that has the rows. Then point a dimension of the same model to it: `measure` is
+the calculation, and `entity` is what gets the value:
 
 ```yaml
 semantic_model:
-  name: orders
+  name: order_tags
+  entities:
+    - {name: order_tag, type: primary, expr: id}
+    - {name: order, type: foreign, expr: order_id, related_name: tags}
+  measures:
+    - {name: gift_tags, agg: any, expr: tag_name = 'gift'}
+    - {name: tag_count, agg: count}
   dimensions:
-    - {name: is_gift, type: categorical, expr: "EXISTS(order__tags WHERE tag_name = 'gift')"}
+    - {name: is_gift, type: categorical, measure: gift_tags, entity: order}
+    - {name: number_of_tags, type: categorical, measure: tag_count, entity: order}
+---
+semantic_model:
+  name: shipments
+  entities:
+    - {name: shipment, type: primary, expr: shipment_id}
+    - {name: order, type: foreign, expr: order_id}
+  measures:
+    - name: last_status
+      agg: max_by
+      expr: status
+      where: status <> 'cancelled'
+      agg_params: {order_by: shipped_at}
+  dimensions:
+    - {name: latest_status, type: categorical, measure: last_status, entity: order}
+---
+semantic_model:
+  name: orders
+  entities:
+    - {name: order, type: primary, expr: order_id}
+    - {name: customer, type: foreign, expr: customer_id}
+  measures:
+    - {name: first_ordered, agg: min, expr: ordered_at}
+  dimensions:
+    - name: first_order_at
+      type: time
+      type_params: {time_granularity: day}
+      measure: first_ordered
+      entity: customer
+    - {name: status, type: categorical}
 ```
 
-`order__is_gift` is always true or false, so it works like any other field, in a group-by and in a filter, and the groups add
-up to the total. It's false for a row without an order, such as an item that was sold without one. That's the same as in a
-filter: `NOT order__is_gift` keeps that item, like `NOT EXISTS(...)`.
+Then `order__is_gift`, `order__latest_status` and `customer__first_order_at__month` work like any other field, in a group-by and in
+a filter. They're for everything that has the key of an order or customer, such as items with an `order_id`. This doesn't need
+a model of the orders, and it makes no difference if there is one.
 
-`EXISTS` can also be a part of the `expr`, such as
-`CASE WHEN EXISTS(order__tags WHERE tag_name = 'gift') THEN 'gift' ELSE 'other' END`. Outside of the parentheses, the `expr`
-has the columns of the table, as always. If it depends on nothing but `EXISTS(...)`, it has a value without an order too,
-`other` in this case. If it uses anything else, such as `ELSE status`, it's empty without an order, like other fields of the
-order. "Nothing but `EXISTS(...)`" allows true, false, text in single quotes, numbers, minus, comparisons, `AND`, `OR`, `NOT`, and
-`CASE` with an `ELSE`. A function or a name isn't allowed.
+| `agg` | Value for an order | Without any rows |
+| --- | --- | --- |
+| `any` | Whether `expr` is true for at least one row | false |
+| `count` | The number of rows, or with an `expr`, the number of values that aren't NULL | 0 |
+| `count_distinct` | The number of different values | 0 |
+| `sum` | The sum, or NULL if all values are NULL | 0 |
+| `average`, `median` | The average or median, with decimals. NULL values don't count | NULL |
+| `percentile` | The exact percentile, such as `agg_params: {percentile: 0.9}`. If it's between two values, so is the result | NULL |
+| `min`, `max` | The lowest or highest value | NULL |
+| `min_by`, `max_by` | The value in the row with the lowest or highest `order_by`, also if it's NULL | NULL |
 
-`EXISTS` has to start with an entity of the model. It can't be in the `expr` of entities, time dimensions, measures or
-metrics. For those, use the dimension in a filter. Mistakes are found when the engine is created.
+- `type: categorical` also fits numbers, such as `number_of_tags`.
+- `expr`, `order_by` and the optional `where` are SQL for the columns of the table with the rows. `where` selects the rows to
+  use. `order_by` is for `min_by` and `max_by`.
+- `entity` can also be the `role` of an entity. A dimension without `measure` and `entity` describes the primary entity, as
+  always.
+- A metric can use the same measure, so the formula is only there once. Only such a measure needs a date
+  (`agg_time_dimension`). Metrics can't use `any`, as true or false isn't a number. See "Use some rows in a metric".
+- The measure and the dimension need different names.
+- Is something true for every row? Use `any` with the opposite condition, such as `status IS NULL OR status <> 'delivered'`, and
+  `NOT` in the filter. An order without any rows is included too.
+- To count the rows with a condition, use `count` with `where`. It's the only `agg` that doesn't use the column with the name
+  of the measure if there's no `expr`.
+- Averages, medians and percentiles are floating-point numbers, so don't compare them with `=`. Very close values can differ in
+  the last digit.
+- For `min_by` and `max_by`, rows without an `order_by` come last. If several have the same one, the lowest or highest key of the
+  table decides.
+- Filters and time ranges of a query never change the value. The first order of a customer stays the same if the query is
+  about March.
+- In a row without an order, `any` is false and everything else is NULL. So `NOT order__is_gift` keeps an item that was sold
+  without an order, like `NOT EXISTS(...)`. Only the months that `join_to_timespine` adds have NULL for `any`, as for every other
+  field.
+- A query without a metric lists the orders of the model where `order` is the primary entity. If there is none or more than one,
+  that's an error, and the query needs a metric. Other fields can add rows as usual, e.g. `item` adds the items.
+- The name has one definition. If the model of the orders also has an `is_gift`, that's an error.
+
+Not available: models with validity windows or partitions, fields of other models in `expr`, and metrics that use such a
+dimension as their date. `EXISTS(order__tags ...)` is only for filters, and can't be in an `expr`. `sum_boolean`,
+`non_additive_dimension`, `use_discrete_percentile` and `use_approximate_percentile` aren't available in a measure that a
+dimension uses. Instead of `sum_boolean`, use `count` with `where`.
+
+### Calculate a dimension from other dimensions
+
+SQL on the columns of a table goes in the model of that table. SQL on dimensions goes top-level, like a metric:
+
+```yaml
+dimension:
+  name: order_kind
+  entity: order
+  type: categorical
+  dimensions: [is_gift, status]
+  expr: "CASE WHEN is_gift THEN 'gift' ELSE status END"
+---
+dimension:
+  name: tag_count_group
+  entity: order
+  type: categorical
+  dimensions: [number_of_tags]
+  expr: "CASE WHEN number_of_tags = 0 THEN '0' WHEN number_of_tags <= 2 THEN '1-2' ELSE '3+' END"
+```
+
+Here, `status` is a dimension in the model of the orders, and `is_gift` and `number_of_tags` are calculated from the tags. A
+column has to be a dimension before `expr` can use it. Then `order__order_kind` works like any other field, also as
+`item__order__order_kind`, for a role such as `first_order__order_kind`, and in the filter of a metric.
+
+- `dimensions` lists the names that `expr` uses, next to the [metrics](#use-a-metric-in-a-dimension). They're categorical dimensions of the same entity, from any semantic model, and
+  each of them has one definition. A name can't be an input if a warehouse reads it as something else, such as `true` and
+  `user`, or if it always needs quotes, such as `group`. A word that only some warehouses reserve is allowed, and can fail on
+  those, such as `type` on Redshift.
+- An input with values that are valid for a period needs a metric in the query, as its date says which value to use.
+- `expr` can use functions that return one value for one row, also with the unit of a date, such as `DATE_TRUNC(signup, MONTH)`
+  on BigQuery. Aggregations, window functions, functions that return many rows such as `unnest`, and `COLUMNS` and `IDENTIFIER`
+  are errors when the manifest is checked. So are subqueries, a table in front of a name, and a name that isn't listed, unless
+  it can be the unit of a date. The check only sees what the SQL parser sees, so the warehouse can still refuse an `expr`.
+- The name has to be new for the entity. It can't be the name of another entity or a role either, as `order__customer` can
+  already be the key of the customer.
+- In a row without an order, the value is NULL. An order without tags has the `tag_count_group` `'0'`. An item with an order that
+  isn't in `orders` still gets a calculated value, where `status` is NULL.
+- As in the section above, a query without a metric lists the orders of the model where `order` is the primary entity. The
+  tables of the inputs don't add any. For a role such as `first_order__order_kind`, such a query only works if all inputs are
+  metrics or have a `measure`.
+
+Not available yet: times, other top-level dimensions and dimensions of other entities in `dimensions`, `type: time`, and the use
+of such a dimension inside of `EXISTS` or `EACH`.
+
+#### Use a metric in a dimension
+
+List the metrics in `metrics`, for example to group customers by their revenue:
+
+```yaml
+dimension:
+  name: customer_group
+  entity: customer
+  type: categorical
+  dimensions: [region]
+  metrics: [revenue]
+  expr: "CASE WHEN revenue > 1000 AND region = 'eu' THEN 'big eu' ELSE 'other' END"
+```
+
+`revenue` is what a query of `revenue` by `customer` returns, over all time. A date or a filter in the query that uses
+`customer__customer_group` doesn't change it, so a customer is in the same group in every month. A filter in the definition of the
+metric counts.
+
+- It's always about the entity itself. `seller__customer_group` is from what the seller bought as a customer, and
+  `manager__pay_group` from the manager's own pay.
+- With only `metrics`, the dimension works wherever the key of the customer is, also if no semantic model has a row for each
+  customer. Without a metric in the query, there has to be one, as it has the customers to list.
+- A customer without orders has the `revenue` 0. A count is 0 too, other aggregations are NULL, and `fill_nulls_with` comes first.
+  If a customer has orders and all amounts are NULL, the `revenue` is NULL. For a ratio or a derived metric, a customer that isn't
+  in the result of its query has NULL. To get a 0 for its inputs, list those instead and write the formula in the `expr`.
+- Simple, ratio and derived metrics work. Cumulative and conversion metrics and offsets need a date, so they're errors, also
+  further inside and in the filter of a metric.
+- Each simple metric needs a path to the customer, or a [default](#choose-between-join-paths) if there are several. A role only
+  counts if it's the default.
+- A dimension can't use a metric that depends on the dimension itself, for example in its filter, or one with the name of the
+  entity.
+- A new order can change the group of a customer in every month. So `map_affected_buckets` asks for a full rebuild if a table that
+  the metric reads has changed.
 
 ### One row for each tag
 
@@ -262,6 +409,42 @@ semantic_model:
 ```
 
 `allocated_amount` by `deal_share__person` adds up to the total.
+
+## Use some rows in a metric
+
+A measure can have a `where`, and it can take its value from one row with `min_by` or `max_by`. Metrics use it like any other
+measure:
+
+```yaml
+measures:
+  - {name: shipped_orders, agg: count, where: status = 'shipped', create_metric: true}
+  - {name: last_price, agg: max_by, expr: price, agg_params: {order_by: ordered_at}, create_metric: true}
+```
+
+`shipped_orders` by month next to `revenue` still has the revenue of the months without a shipped order. The count is empty
+there, or its `fill_nulls_with`, as for a metric with a `filter`. The `where` is SQL for the columns of the table, and removes
+rows before anything else. The `filter` of a metric is for declared dimensions, also of other tables. A metric can have both,
+and a metric on a measure with a `where` can't turn that off.
+
+`last_price` by month is the price of the last order in each month. By region and month, it's the last one in that region and
+month, and in a cumulative metric, the last one up to that day.
+
+- Filters, joins and `EACH` come before the choice. So with a filter on open orders, it's the last open order.
+- Rows without an `order_by` come last. If several rows have the same one, the lowest key of the table decides for `min_by`, and
+  the highest for `max_by`. If the value in the row is NULL, the result is NULL.
+- It's one row for each group, and not a balance. For the sum of the last row of each account, use `agg: sum` with a
+  `non_additive_dimension`.
+- A metric with its own `agg` can use `min_by` and `max_by` as well, with the `order_by` in `agg_params`. It can't have a
+  `where`. Use a `filter`.
+- These are errors with `min_by` and `max_by`: models without a primary or unique entity, models with validity windows or
+  partitions, `non_additive_dimension`, `fill_nulls_with`, `period_agg: average`, and conversion metrics. A conversion metric
+  can count the rows of a measure with a `where`.
+- PostgreSQL has no `MAX` for true or false. For a metric that works in every warehouse, use
+  `expr: CASE WHEN is_paid THEN 1 ELSE 0 END`.
+- BigQuery can't group a window function by a floating-point number. If you get an error for such a dimension, cast it in its
+  `expr`.
+- The optimizer never combines metrics with a different `where` or `order_by` in one step, so each of them reads the table. A
+  cumulative `min_by` or `max_by` is slower than a cumulative sum, as it can't add up the days first.
 
 ## Divide in a derived metric
 
