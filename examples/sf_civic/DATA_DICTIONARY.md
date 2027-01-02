@@ -362,7 +362,7 @@ Further features the definitions use:
 | Native time grains | Property tax rolls use `year`. Development snapshots use `quarter`. |
 | Ordered saved query with a limit | `sq_311_top_services` ranks ten service names by 311 cases and breaks ties alphabetically. The most common service in Q3 was Street and Sidewalk Cleaning with 11,039 requests. |
 
-### Base metrics (83 manifest metrics and six generated from measures)
+### Base metrics (91 manifest metrics and six generated from measures)
 
 ehat compiles the discrete fire-response percentile on DuckDB, PostgreSQL and Snowflake. ClickHouse, Databricks and Redshift have no exact discrete percentile, so ehat refuses this metric there.
 
@@ -420,6 +420,9 @@ ehat compiles the discrete fire-response percentile on DuckDB, PostgreSQL and Sn
 | **Upgrade 3 Coverage — Conversion & Unique Entity (2)** | `permit_30d_conversions_same_geo`, `parking_txns_via_unique_meter` | Bounded 30d `calculation: conversions` with `constant_properties: geo` excluding `citywide_unknown`; `type: unique` entity join | `permit_filings_cov_ext`, `permit_issuances_cov_ext`, `parking_txns_unique_ext`, `parking_meters_unique_ext` | `permit_30d_conversions_same_geo` is `full_rebuild_required`; unique-entity join is additive |
 | **Upgrade 3 Coverage — Non-Day Granularities (5)** | `hourly_bike_rides`, `hourly_bike_rides_timespine_filled`, `weekly_pulse_crashes`, `weekly_pulse_bike_rides`, `monthly_active_businesses` | Native `hour` (`dim_time_spine_hourly`), `week` (`exec_city_pulse_weekly`), and `month` (`legacy_mart_open_backlog_monthly` point-in-time active businesses) | `bike_trips_hourly`, `city_pulse_weekly_mf`, `open_backlog_monthly_mf` | Exercises non-day granularities & point-in-time SCD2 monthly headcount |
 | **Upgrade 3 Coverage — Nested Derived & Filtered Ratios (5)** | `net_ebike_minus_classic_rides`, `safety_311_pressure_index`, `ebike_spread_per_classic_ride`, `rainy_day_bike_ride_share`, `severe_crash_share_of_dark_crashes` | 1- & 2-level derived-of-derived metrics + single- and dual-side filtered ratios | `bike_trips`, `cases_311`, `traffic_crashes`, `weather_daily` | Derived-of-derived & filtered-ratio compilation |
+| **Running totals: other periods and distinct values (5)** | `rolling_7d_cases_311_average`, `rolling_7d_cases_311_first`, `mtd_bike_start_places`, `all_time_bike_start_places`, `rolling_7d_bike_start_places_first` | `period_agg: average` and `first`, and `COUNT(DISTINCT start_geo_id)` for known places | `cases_311`, `bike_trips` | `summable: false` |
+| **Offsets by a fiscal quarter and of an offset (2)** | `permits_filed_prev_fiscal_quarter`, `parking_revenue_mom_change_prev_month` | `offset_window: 1 sf_fiscal_quarter`, and `1 month` for a metric with an offset | `building_permits`, `parking_transactions` | Calendar-offset derived |
+| **Conversion between two tables (1)** | `permit_inspections_within_30d_same_geo` | Inspection lines less than 30 days after filing, with `constant_properties: geo` | `building_permits`, `dbi_inspection_lines` | Like `permit_30d_conversions_same_geo` |
 | **`create_metric: true` Shorthand (1)** | `evictions_non_payment_auto` | `SUM(is_non_payment)` (`create_metric: true` on measure; included in the manifest) | `evictions_mf_ext` | Auto-generated manifest simple metric |
 | **Daily backlog and intake mix (2)** | `average_daily_311_backlog`, `mobile_311_share` | Average of daily open-case snapshots, including zero days, and share of 311 requests from mobile devices | `open_311_backlog`, `cases_311` | Cumulative one-day window with average period aggregation and derived inputs with independent filters. Neither result is summable. |
 | **Auto-Compiled Measure Metrics (6)** | `bike_ride_count`, `daily_311_backlog_count`, `neighborhood_area_sq_miles_base`, `permit_issued_conversion_count`, `permit_filing_cov_count`, `permit_issuance_cov_count` | Auto-compiled by MetricFlow `0.214.0` from unwrapped input measures | `bike_trips`, `open_311_backlog`, `neighborhood_land_area`, `permit_issuance_events`, `permit_filings_cov_ext`, `permit_issuances_cov_ext` | Generated from the measure |
@@ -483,7 +486,7 @@ Individual aliases accepted by `--sources`: `muni`, `muni_stops`, `muni_routes`,
 
 The first nine sections describe the original civic data and shared warehouse infrastructure. The six packs below add 26 raw tables to the same warehouse, on the same three engines. Each pack is registered in [`packs/`](./packs/), which lists its models, access rules and saved queries.
 
-**The warehouse contains** 46 raw tables, 168 dbt models, 2 seeds, 1,134 data tests, 92 semantic models, 391 metrics in the manifest and 50 saved queries. Pinned snapshot rows by preset are `dev` 1,253,389, `full` 10,706,956, `recent` 1,909,311.
+**The warehouse contains** 46 raw tables, 168 dbt models, 2 seeds, 1,134 data tests, 92 semantic models, 398 metrics in the manifest and 50 saved queries. Pinned snapshot rows by preset are `dev` 1,253,389, `full` 10,706,956, `recent` 1,909,311.
 
 ### Cross-domain joins
 

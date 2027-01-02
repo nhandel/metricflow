@@ -58,6 +58,41 @@
       - [2026-01-30, 1]
       - [2026-02-01, 1]
 
+- name: days_without_rows_in_filter
+  about: "The filter selects days, and days without evictions are still listed."
+  metrics: [eviction_notices_timespine_filled]
+  group_by: [metric_time__day]
+  where: ["{{ TimeDimension('metric_time', 'day') }} >= '2026-01-30' AND {{ TimeDimension('metric_time', 'day') }} < '2026-02-03'"]
+  columns: [metric_time__day, eviction_notices_timespine_filled]
+  rows:
+    - [2026-01-30, 1]
+    - [2026-01-31, 0]
+    - [2026-02-01, 1]
+    - [2026-02-02, 0]
+  metricflow_v2:
+    cause: converter
+    about: "As in days_without_rows, days without evictions are missing."
+    rows:
+      - [2026-01-30, 1]
+      - [2026-02-01, 1]
+
+- name: weeks_without_rows_of_one_tenant
+  about: "The filter selects evictions, and not weeks. Only evict_1 is in the south, in the week of January 26."
+  metrics: [eviction_notices_timespine_filled]
+  group_by: [metric_time__week]
+  time_range: [2026-01-19, 2026-02-08]
+  where: ["{{ Dimension('eviction__tenant_id') }} = 'tenant_south'"]
+  columns: [metric_time__week, eviction_notices_timespine_filled]
+  rows:
+    - [2026-01-19, 0]
+    - [2026-01-26, 1]
+    - [2026-02-02, 0]
+  metricflow_v2:
+    cause: converter
+    about: "As in days_without_rows, days without evictions are missing."
+    rows:
+      - [2026-01-26, 1]
+
 - name: hours_without_rows
   about: "Every hour is listed, and hours without rides show 0."
   metrics: [hourly_bike_rides_timespine_filled]
