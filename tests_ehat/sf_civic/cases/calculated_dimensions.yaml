@@ -196,3 +196,119 @@
   metricflow_v2:
     cause: converter
     about: "As in value_from_many_rows."
+- name: top_level_dimension
+  about: "permit_0 failed one, permit_1 is issued, and the others had no site visit. permit_2 only has a line that isn't a visit."
+  metrics: [permits_filed]
+  group_by: [permit__inspection_state]
+  columns: [permit__inspection_state, permits_filed]
+  rows:
+    - ["failed", 1]
+    - ["issued", 1]
+    - ["not visited", 3]
+  metricflow_v2:
+    cause: converter
+    about: "MetricFlow v2 has no dimension that is calculated from other dimensions."
+
+- name: top_level_dimension_for_rows_without_a_permit
+  about: "permit_9 isn't in the permits, but it failed an inspection. The complaint has no permit, so its state is empty."
+  metrics: [dbi_inspection_lines_total]
+  group_by: [permit__inspection_state]
+  columns: [permit__inspection_state, dbi_inspection_lines_total]
+  rows:
+    - ["failed", 3]
+    - ["issued", 1]
+    - ["not visited", 1]
+    - [null, 1]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
+
+- name: top_level_dimension_through_another_table_and_in_filter
+  about: "Mission has a parking meter and Marina has none. The crash without an intersection isn't in either group."
+  metrics: [traffic_crashes]
+  group_by: [intersection__neighborhood__has_parking_meters]
+  where:
+    - "{{ Dimension('intersection__neighborhood__has_parking_meters') }} IS NOT NULL"
+  columns: [intersection__neighborhood__has_parking_meters, traffic_crashes]
+  rows:
+    - [false, 2]
+    - [true, 2]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
+
+- name: top_level_dimension_without_metric
+  about: "Each permit in the permits with its state, without permit_9, as that one only has inspections."
+  group_by: [permit, permit__inspection_state]
+  columns: [permit, permit__inspection_state]
+  rows:
+    - ["permit_0", "failed"]
+    - ["permit_1", "issued"]
+    - ["permit_2", "not visited"]
+    - ["permit_3", "not visited"]
+    - ["permit_4", "not visited"]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
+
+- name: top_level_dimension_by_fiscal_quarter
+  about: "permit_0 was filed in December, which is in the city's second fiscal quarter."
+  metrics: [permits_filed]
+  group_by: [metric_time__sf_fiscal_quarter, permit__inspection_state]
+  columns: [metric_time__sf_fiscal_quarter, permit__inspection_state, permits_filed]
+  rows:
+    - [2025-10-01, "failed", 1]
+    - [2026-01-01, "issued", 1]
+    - [2026-01-01, "not visited", 3]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
+
+- name: top_level_dimension_next_to_an_input
+  about: "Two metrics of the same permits, with the state and the status that it uses. permit_3 isn't issued."
+  metrics: [permits_filed, permit_effective_cost_usd]
+  group_by: [permit__inspection_state, permit__permit_status]
+  columns: [permit__inspection_state, permit__permit_status, permits_filed, permit_effective_cost_usd]
+  rows:
+    - ["failed", "issued", 1, 1000.0]
+    - ["issued", "issued", 1, 200.0]
+    - ["not visited", "filed", 1, 4.0]
+    - ["not visited", "issued", 2, 30.5]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
+
+- name: top_level_dimension_for_previous_month
+  about: "Both places with payments have parking meters. txn_4 has no place, so the filter leaves it out, also for the next month."
+  metrics: [parking_revenue_usd, parking_revenue_prev_month]
+  group_by: [metric_time__month, geo__neighborhood__has_parking_meters]
+  where:
+    - "{{ Dimension('geo__neighborhood__has_parking_meters') }} IS NOT NULL"
+  columns: [metric_time__month, geo__neighborhood__has_parking_meters, parking_revenue_usd, parking_revenue_prev_month]
+  rows:
+    - [2026-01-01, true, 15.5, null]
+    - [2026-02-01, true, 4.25, 15.5]
+    - [2026-03-01, true, null, 4.25]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
+
+- name: top_level_dimension_in_filter_of_running_total
+  about: "As in rolling_seven_days, without case_4 from February 2, as it has no place."
+  metrics: [rolling_7d_cases_311]
+  group_by: [metric_time__day]
+  time_range: [2026-02-01, 2026-02-10]
+  where:
+    - "{{ Dimension('geo__neighborhood__has_parking_meters') }}"
+  columns: [metric_time__day, rolling_7d_cases_311]
+  rows:
+    - [2026-02-01, 3]
+    - [2026-02-02, 3]
+    - [2026-02-03, 3]
+    - [2026-02-04, 3]
+    - [2026-02-05, 3]
+    - [2026-02-06, 2]
+    - [2026-02-07, 1]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."

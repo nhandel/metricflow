@@ -106,8 +106,8 @@ class BigQuerySqlExpressionRenderer(DefaultSqlExpressionRenderer):
             or node.percentile_args.function_type is SqlPercentileFunctionType.DISCRETE
         ):
             raise UnsupportedEngineFeatureError(
-                "Only approximate continous percentile aggregations are supported for BigQuery. Set "
-                + "use_approximate_percentile and disable use_discrete_percentile in all percentile simple-metrics."
+                "BigQuery can only aggregate approximate continuous percentiles. Exact percentiles need the window "
+                + "function. For an approximate percentile, disable use_discrete_percentile."
             )
         else:
             assert_values_exhausted(node.percentile_args.function_type)

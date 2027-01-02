@@ -75,7 +75,7 @@ def test_case_compiles(
 
     The tests of each engine check the rows. This is here so that CI counts the lines that are only for one engine.
     """
-    if refused_metrics(sf_civic_manifest, sql_engine) & frozenset(case.metrics or ()):
+    if refused_metrics(sql_engine) & frozenset(case.metrics or ()):
         with pytest.raises(UnsupportedEngineFeatureError):
             engine.explain(case.create_request())
         return
@@ -100,7 +100,7 @@ def test_everything_compiles(
         except UnsupportedEngineFeatureError:
             refused_saved_queries.add(saved_query.name)
 
-    expected_refused = refused_metrics(sf_civic_manifest, sql_engine)
+    expected_refused = refused_metrics(sql_engine)
     assert refused == expected_refused
     assert refused_saved_queries == {
         saved_query.name

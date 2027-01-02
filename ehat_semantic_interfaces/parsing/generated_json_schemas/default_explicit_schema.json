@@ -1059,6 +1059,53 @@
             ],
             "type": "object"
         },
+        "top_level_dimension_schema": {
+            "$id": "top_level_dimension_schema",
+            "additionalProperties": false,
+            "properties": {
+                "config": {
+                    "$ref": "#/definitions/dimension_config_schema"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "dimensions": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
+                "entity": {
+                    "type": "string"
+                },
+                "expr": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "name": {
+                    "pattern": "(?!.*__).*^[a-z][a-z0-9_]*[a-z0-9]$",
+                    "type": "string"
+                },
+                "type": {
+                    "enum": [
+                        "CATEGORICAL",
+                        "TIME",
+                        "categorical",
+                        "time"
+                    ]
+                }
+            },
+            "required": [
+                "name",
+                "entity",
+                "type",
+                "dimensions",
+                "expr"
+            ],
+            "type": "object"
+        },
         "validity_params_schema": {
             "$id": "validity_params_schema",
             "additionalProperties": false,
@@ -1074,6 +1121,9 @@
         }
     },
     "properties": {
+        "dimension": {
+            "$ref": "#/definitions/top_level_dimension_schema"
+        },
         "metric": {
             "$ref": "#/definitions/metric_schema"
         },

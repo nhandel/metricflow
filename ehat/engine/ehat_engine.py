@@ -510,6 +510,7 @@ class EhatEngine(AbstractEhatEngine):
             node_output_resolver=node_output_resolver,
             source_node_builder=source_node_builder,
             dataflow_plan_builder_cache=self._dataflow_plan_builder_cache,
+            engine_features=self._sql_client.sql_engine_type.features,
         )
         self._to_sql_plan_converter = DataflowToSqlPlanConverter(
             column_association_resolver=self._column_association_resolver,
@@ -745,6 +746,11 @@ class EhatEngine(AbstractEhatEngine):
         return sorted(set(dimensions), key=lambda x: x.default_search_and_sort_attribute)
 
     def _create_dimension_from_spec(self, annotated_spec: AnnotatedSpec) -> Sequence[Dimension]:
+        top_level_dimension = self._semantic_manifest_lookup.top_level_dimension_lookup.find_for_spec(
+            annotated_spec.spec
+        )
+        if top_level_dimension is not None:
+            return (Dimension.from_top_level_dimension(top_level_dimension, annotated_spec.spec.entity_links),)
         dimensions: list[Dimension] = []
         for origin_semantic_model_reference in annotated_spec.origin_semantic_model_references:
             assert (
@@ -809,6 +815,12 @@ class EhatEngine(AbstractEhatEngine):
                         )
                         for entity_reference in entity_references
                     )
+            top_level_dimension_lookup = self._semantic_manifest_lookup.top_level_dimension_lookup
+            for top_level_dimension in self._semantic_manifest_lookup.semantic_manifest.dimensions:
+                dimensions.extend(
+                    Dimension.from_top_level_dimension(top_level_dimension, (entity_reference,))
+                    for entity_reference in top_level_dimension_lookup.get_query_entities(top_level_dimension)
+                )
 
         def sort_dimensions(dimension: Dimension) -> tuple[str, ...]:
             if order_by == GroupByOrderByAttribute.DUNDER_NAME:
@@ -1114,6 +1126,12 @@ class EhatEngine(AbstractEhatEngine):
         entity_reference = EntityReference(structured_name.entity_link_names[0])
         aggregated_dimension_lookup = self._semantic_manifest_lookup.aggregated_dimension_lookup
         if aggregated_dimension_lookup.find(entity_reference, structured_name.element_name) is not None:
+            return True
+        top_level_dimension_lookup = self._semantic_manifest_lookup.top_level_dimension_lookup
+        if any(
+            dimension.name == structured_name.element_name
+            for dimension in top_level_dimension_lookup.get_for_query_entity(entity_reference.element_name)
+        ):
             return True
         return any(
             StructuredLinkableSpecName(

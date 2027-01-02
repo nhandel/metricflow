@@ -83,6 +83,8 @@ class DuckDbSqlExpressionRenderer(DefaultSqlExpressionRenderer):
 
         if node.percentile_args.function_type is SqlPercentileFunctionType.CONTINUOUS:
             function_str = "PERCENTILE_CONT"
+            # The median of 1 and 2 is 1 for a DECIMAL without decimals.
+            arg_rendered = self._render_as_double(node.order_by_arg)
         elif node.percentile_args.function_type is SqlPercentileFunctionType.DISCRETE:
             function_str = "PERCENTILE_DISC"
         elif node.percentile_args.function_type is SqlPercentileFunctionType.APPROXIMATE_CONTINUOUS:

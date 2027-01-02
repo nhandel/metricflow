@@ -11,7 +11,6 @@ from ehat.engine.ehat_engine import EhatEngine
 from ehat.protocols.sql_client import SqlEngine
 from ehat_semantic_interfaces.implementations.node_relation import PydanticNodeRelation
 from ehat_semantic_interfaces.implementations.semantic_manifest import PydanticSemanticManifest
-from ehat_semantic_interfaces.type_enums import AggregationType
 from tests_ehat.fixtures.manifest_fixtures import EhatEngineTestFixture
 from tests_ehat.fixtures.sql_clients.ddl_sql_client import SqlClientWithDDLMethods
 from tests_ehat.sf_civic.expected_results import SF_CIVIC_DIRECTORY
@@ -29,27 +28,8 @@ def fail_if_an_optimizer_fails(caplog: pytest.LogCaptureFixture) -> Iterator[Non
         pytest.fail("An optimizer failed")
 
 
-def _metrics_with_percentiles(manifest: PydanticSemanticManifest) -> AbstractSet[str]:
-    """Metrics that need a median or percentile, directly or through the metrics they are built from."""
-    names = {
-        metric.name
-        for metric in manifest.metrics
-        if metric.type_params.metric_aggregation_params is not None
-        and metric.type_params.metric_aggregation_params.agg in (AggregationType.MEDIAN, AggregationType.PERCENTILE)
-    }
-    while True:
-        built_from_them = {
-            metric.name for metric in manifest.metrics if names.intersection(item.name for item in metric.input_metrics)
-        }
-        if built_from_them <= names:
-            return names
-        names |= built_from_them
-
-
-def refused_metrics(manifest: PydanticSemanticManifest, sql_engine: SqlEngine) -> AbstractSet[str]:
-    """Metrics that ehat refuses since the engine can't compute their percentile exactly."""
-    if sql_engine is SqlEngine.BIGQUERY:
-        return _metrics_with_percentiles(manifest)
+def refused_metrics(sql_engine: SqlEngine) -> AbstractSet[str]:
+    """Metrics that ehat refuses since the engine doesn't have the discrete percentile."""
     if sql_engine in (SqlEngine.CLICKHOUSE, SqlEngine.DATABRICKS, SqlEngine.REDSHIFT):
         return frozenset({"fire_response_seconds_p90_discrete"})
     return frozenset()

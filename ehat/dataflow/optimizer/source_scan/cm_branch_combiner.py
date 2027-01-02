@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import itertools
 import logging
+from collections.abc import Set
 from dataclasses import dataclass
 from typing import List, Optional, Sequence
 
@@ -17,6 +18,7 @@ from ehat.dataflow.dataflow_plan_visitor import DataflowPlanNodeVisitor
 from ehat.dataflow.nodes.add_generated_uuid import AddGeneratedUuidColumnNode
 from ehat.dataflow.nodes.aggregate_simple_metric_inputs import AggregateSimpleMetricInputsNode
 from ehat.dataflow.nodes.alias_specs import AliasSpecsNode
+from ehat.dataflow.nodes.calculate_dimension import CalculateDimensionNode
 from ehat.dataflow.nodes.combine_aggregated_outputs import CombineAggregatedOutputsNode
 from ehat.dataflow.nodes.compute_conditional_simple_metrics import ComputeConditionalSimpleMetricsNode
 from ehat.dataflow.nodes.compute_metrics import ComputeMetricsNode
@@ -136,13 +138,22 @@ class ComputeMetricsBranchCombiner(DataflowPlanNodeVisitor[ComputeMetricsBranchC
     is propagated up to the result at the root node.
     """
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         left_branch_node: DataflowPlanNode,
         branch_combiner_cache: ResultCache[
             tuple[DataflowPlanNode, DataflowPlanNode], ComputeMetricsBranchCombinerResult
         ],
+        metric_names_to_keep_apart: Set[str] = frozenset(),
     ) -> None:
+        """Initializer.
+
+        Args:
+            left_branch_node: The branch that others are combined with.
+            branch_combiner_cache: The results for branches that were already compared.
+            metric_names_to_keep_apart: Simple metrics that can't be next to each other in a SELECT, only next to others.
+        """
+        self._metric_names_to_keep_apart = metric_names_to_keep_apart
         self._current_left_node: DataflowPlanNode = left_branch_node
         self._branch_combiner_cache = branch_combiner_cache
 
@@ -329,6 +340,20 @@ class ComputeMetricsBranchCombiner(DataflowPlanNodeVisitor[ComputeMetricsBranchC
                 left_node=self._current_left_node,
                 right_node=current_right_node,
                 combine_failure_reason=f"Conflicting null-fill-value mapping - left: {self._current_left_node.null_fill_value_mapping} right: {current_right_node.null_fill_value_mapping}",
+            )
+            return ComputeMetricsBranchCombinerResult()
+
+        if all(
+            any(
+                name in self._metric_names_to_keep_apart
+                for name in aggregate_node.null_fill_value_mapping.element_name_to_null_fill_value
+            )
+            for aggregate_node in (self._current_left_node, current_right_node)
+        ):
+            self._log_combine_failure(
+                left_node=self._current_left_node,
+                right_node=current_right_node,
+                combine_failure_reason="both have a metric that can't be next to another one of that kind",
             )
             return ComputeMetricsBranchCombinerResult()
 
@@ -567,6 +592,11 @@ class ComputeMetricsBranchCombiner(DataflowPlanNodeVisitor[ComputeMetricsBranchC
     def visit_join_aggregated_dimensions_node(
         self, node: JoinAggregatedDimensionsNode
     ) -> ComputeMetricsBranchCombinerResult:
+        self._log_visit_node_type(node)
+        return self._default_handler(node)
+
+    @override
+    def visit_calculate_dimension_node(self, node: CalculateDimensionNode) -> ComputeMetricsBranchCombinerResult:
         self._log_visit_node_type(node)
         return self._default_handler(node)
 

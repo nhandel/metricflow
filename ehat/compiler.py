@@ -62,6 +62,7 @@ from ehat.plan_conversion.to_sql_plan.dataflow_to_sql import DataflowToSqlPlanCo
 from ehat.plan_conversion.to_sql_plan.dataflow_to_subquery import DataflowNodeToSqlSubqueryVisitor
 from ehat.plan_conversion.to_sql_plan.output_column_orderer import TypeGroupedOrderer
 from ehat.protocols.sql_client import SqlEngine
+from ehat.protocols.sql_engine_features import SqlEngineFeatures
 from ehat.sql.render.big_query import BigQuerySqlPlanRenderer
 from ehat.sql.render.clickhouse import ClickHouseSqlPlanRenderer
 from ehat.sql.render.databricks import DatabricksSqlPlanRenderer
@@ -132,7 +133,7 @@ class _Planner:
             sql_converter=DataflowToSqlPlanConverter(column_resolver, lookup),
         )
 
-    def _plan_builder(self) -> DataflowPlanBuilder:
+    def _plan_builder(self, engine_features: SqlEngineFeatures) -> DataflowPlanBuilder:
         # The builder caches nodes with their IDs, and the order of IDs can affect the SQL. A new one for each plan makes
         # the SQL independent of earlier queries.
         return DataflowPlanBuilder(
@@ -141,20 +142,22 @@ class _Planner:
             node_output_resolver=self.node_output_resolver,
             column_association_resolver=self.column_resolver,
             source_node_builder=self.source_node_builder,
+            engine_features=engine_features,
         )
 
     def build_plan(self, query_spec: EhatQuerySpec, sql_engine: SqlEngine) -> DataflowPlan:
         optimizations = DataflowPlanOptimization.default_optimizations(sql_engine.features)
+        plan_builder = self._plan_builder(sql_engine.features)
         if query_spec.metric_specs:
-            return self._plan_builder().build_plan(query_spec, optimizations=optimizations)
-        return self._plan_builder().build_plan_for_distinct_values(query_spec, optimizations=optimizations)
+            return plan_builder.build_plan(query_spec, optimizations=optimizations)
+        return plan_builder.build_plan_for_distinct_values(query_spec, optimizations=optimizations)
 
     @literal_free_errors
     def check_query_without_metrics(self, query_spec: EhatQuerySpec, sql_engine: SqlEngine) -> None:
         """Raise an error for a query that only works with a metric.
 
-        That's for dimensions with a `measure`. e.g. for `order__is_gift`, there has to be a table with the orders to list.
-        The query parser doesn't check this. For other queries, this does nothing.
+        That's for dimensions with a `measure` and top-level dimensions. e.g. for `order__is_gift`, there has to be a table with
+        the orders to list. The query parser doesn't check this. For other queries, this does nothing.
         """
         if query_spec.metric_specs:
             return
@@ -165,6 +168,7 @@ class _Planner:
         )
         if any(
             self.lookup.aggregated_dimension_lookup.find_for_spec(spec) is not None
+            or self.lookup.top_level_dimension_lookup.find_for_spec(spec) is not None
             for spec in (*query_spec.linkable_specs.as_tuple, *filter_specs)
         ):
             self.build_plan(query_spec, sql_engine)
@@ -172,7 +176,7 @@ class _Planner:
     def bucket_mapper(self, query_spec: EhatQuerySpec) -> AffectedBucketMapper:
         """The mapper needs the filters and joins that the optimizers can merge."""
         return AffectedBucketMapper(
-            self._plan_builder().build_plan(query_spec, optimizations=frozenset()), self.manifest
+            self._plan_builder(SqlEngineFeatures()).build_plan(query_spec, optimizations=frozenset()), self.manifest
         )
 
     def collection_models(self, query_spec: EhatQuerySpec) -> Set[str]:
@@ -299,6 +303,12 @@ class EhatCompiler:
                         dimension_names.add(name)
                     else:
                         time_dimension_to_grain[name] = dimension.type_params.time_granularity.value
+        top_level_dimension_lookup = self._planner.lookup.top_level_dimension_lookup
+        dimension_names.update(
+            f"{link.element_name}__{top_level_dimension.name}"
+            for top_level_dimension in self._planner.manifest.dimensions
+            for link in top_level_dimension_lookup.get_query_entities(top_level_dimension)
+        )
         return QueryableNames(
             dimension_names=frozenset(dimension_names),
             entity_names=frozenset(entity_names),

@@ -1,0 +1,17 @@
+# Dimensions that are calculated from other dimensions of the same entity. See the section "Calculate a dimension from other
+# dimensions" in ehat's README. dbt doesn't know them, so `scripts/export_semantic_manifest.py` adds them to the manifest.
+
+dimension:
+  name: inspection_state
+  description: "Whether a permit failed an inspection, had no site visit yet, or else its own status."
+  entity: permit
+  type: categorical
+  dimensions: [has_failed_inspection, number_of_site_visits, permit_status]
+  expr: "CASE WHEN has_failed_inspection THEN 'failed' WHEN number_of_site_visits = 0 THEN 'not visited' ELSE permit_status END"
+---
+dimension:
+  name: has_parking_meters
+  entity: neighborhood
+  type: categorical
+  dimensions: [number_of_parking_meters]
+  expr: number_of_parking_meters > 0
