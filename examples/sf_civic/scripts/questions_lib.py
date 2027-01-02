@@ -228,8 +228,17 @@ def same_value(expected: Any, actual: Any) -> bool:
     _, _, decimals = str(expected).partition(".")
     step = 10.0 ** -len(decimals)
     # Sums of floating-point numbers can differ in their last digits.
-    tolerance = max(step * (1.0 if decimals else 0.51), abs(expected_number) * 1e-9)
+    tolerance = max(step * 0.51, abs(expected_number) * 1e-9)
     return abs(expected_number - actual_number) <= tolerance + 1e-9
+
+
+def answer_key(connection: duckdb.DuckDBPyConnection, question: Mapping[str, Any]) -> Rows:
+    """The answer on this warehouse: what the SQL returns.
+
+    If that matches the recorded answer, the recorded one is the key, which shows how it's rounded, e.g. 682 and not 682.0.
+    """
+    _, rows = fetch(connection, question["sql"])
+    return question["answer"] if same_rows(question["answer"], rows, question["ordered"]) else rows
 
 
 def same_rows(expected: Rows, actual: Rows, ordered: bool) -> bool:
@@ -249,3 +258,43 @@ def same_rows(expected: Rows, actual: Rows, ordered: bool) -> bool:
             return False
         left.remove(match)
     return True
+
+
+def answer_of(text: str) -> Optional[list[list[Any]]]:
+    """The rows in the agent's last line of JSON, or nothing if it didn't answer."""
+    parsed: dict[str, Any] = {}
+    # The last object with an `answer`, whatever the order of its keys.
+    end = 0
+    for start in (match.start() for match in re.finditer(r"\{", text)):
+        if start < end:
+            continue
+        try:
+            value, end = json.JSONDecoder().raw_decode(text, start)
+        except ValueError:
+            continue
+        if "answer" in value:
+            parsed = value
+    answer = parsed.get("answer")
+    if not parsed.get("answered") or answer is None:
+        return None
+    # A single value or a single row can come without the outer lists.
+    rows = answer if type(answer) is list else [[answer]]
+    return [row if type(row) is list else [row] for row in rows]
+
+
+def as_one_row(answer: list[list[Any]], key: list[list[Any]]) -> list[list[Any]]:
+    """A flat list is one row if the key is one row of that many columns, e.g. `["Mission", 200]`."""
+    flat = all(len(row) == 1 for row in answer)
+    if flat and len(key) == 1 and len(key[0]) == len(answer) > 1:
+        return [[row[0] for row in answer]]
+    return answer
+
+
+def grade(question: dict[str, Any], answer: Optional[list[list[Any]]]) -> str:
+    """`right`, `wrong` or `none`, or `?` if the question has no key."""
+    if answer is None:
+        return "none"
+    if "answer" not in question:
+        return "?"
+    rows = as_one_row(answer, question["answer"])
+    return "right" if same_rows(question["answer"], rows, question["ordered"]) else "wrong"

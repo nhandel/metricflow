@@ -60,7 +60,7 @@ flowchart LR
     end
 
     subgraph Sem["Semantic layer"]
-        MF["Base project · 39 semantic models, 88 compiled metrics and 19 saved queries"]
+        MF["Base project · 38 semantic models, 92 compiled metrics and 19 saved queries"]
     end
 
     DS --> RAW
@@ -362,7 +362,7 @@ Further features the definitions use:
 | Native time grains | Property tax rolls use `year`. Development snapshots use `day`. |
 | Ordered saved query with a limit | `sq_311_top_services` ranks ten service names by 311 cases and breaks ties alphabetically. The most common service in Q3 was Street and Sidewalk Cleaning with 11,039 requests. |
 
-### Base metrics (83 manifest metrics and six generated from measures)
+### Base metrics (87 manifest metrics and six generated from measures)
 
 ehat compiles the discrete fire-response percentile on DuckDB, PostgreSQL and Snowflake. ClickHouse, Databricks and Redshift have no exact discrete percentile, so ehat refuses this metric there.
 

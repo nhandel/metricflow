@@ -33,11 +33,8 @@ def main() -> None:
     changed, failed, with_metrics = [], [], 0
     for question in questions:
         try:
-            _, rows = lib.fetch(connection, question["sql"])
-            if lib.same_rows(question["answer"], rows, question["ordered"]):
-                # The recorded answer shows how it's rounded, e.g. 682 and not 682.0.
-                rows = question["answer"]
-            else:
+            rows = lib.answer_key(connection, question)
+            if rows is not question["answer"]:
                 changed.append(question["id"])
                 print(f"{question['id']}: the SQL returns {rows}, and {question['answer']} is recorded")
             query = question.get("ehat")

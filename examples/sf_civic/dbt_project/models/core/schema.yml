@@ -1026,7 +1026,7 @@ models:
                 field: department_code
 
   - name: fct_building_permits
-    description: "SF Department of Building Inspection (DBI) permits with multi-date lifecycle (`filed_date` -> `approved_date` -> `issued_date`), 30-day issuance flag, effective valuation, DBI permit-type-aware `net_new_units`, normalized to surrogate `geo_id` -> `dim_geo_hierarchy` and `tenant_id`. One row for each address of a permit application, not one for each permit."
+    description: "SF Department of Building Inspection (DBI) permits with multi-date lifecycle (`filed_date` -> `approved_date` -> `issued_date`), 30-day issuance flag, effective valuation, DBI permit-type-aware `net_new_units`, normalized to surrogate `geo_id` -> `dim_geo_hierarchy` and `tenant_id`. One row for each permit record of the city's file, not one for each permit: a permit number can have several records, such as one for each address."
     columns:
       - name: permit_record_id
         description: "Unique DBI permit record ID (primary key, D20 `subject_key`)."
@@ -1165,7 +1165,7 @@ models:
         description: '{{ doc("pii_nullify") }} WGS84 longitude.'
 
   - name: fct_bike_trips
-    description: "Bay Wheels SF bike-share trips normalized to origin (`start_geo_id`) and destination (`end_geo_id`) surrogate keys pointing to `dim_geo_hierarchy`, with origin-derived regional `tenant_id`."
+    description: "Bay Wheels SF bike-share trips normalized to origin (`start_geo_id`) and destination (`end_geo_id`) surrogate keys pointing to `dim_geo_hierarchy`, with origin-derived regional `tenant_id`. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals."
     columns:
       - name: ride_id
         description: "Unique Bay Wheels ride ID (primary key, D20 `subject_key`)."

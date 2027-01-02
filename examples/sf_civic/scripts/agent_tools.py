@@ -176,8 +176,5 @@ if __name__ == "__main__":
         main()
     # The agent reads the message and tries again.
     except Exception as error:
-        competing = getattr(error, "competing_paths", None)
         print(f"ERROR {type(error).__name__}: {str(error)[:1500]}")
-        if competing:
-            print(f"Use one of: {', '.join(map(str, competing))}")
         sys.exit(1)

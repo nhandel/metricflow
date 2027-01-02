@@ -97,7 +97,7 @@ metrics:
 
   - name: cases_311_resolution_seconds_total
     label: "311 Total Resolution Seconds"
-    description: "Seconds from opening to closing, added over the cases that have both times, by the day opened. Sample: the usual build loads only cases opened in the first 8 minutes of each hour, so this isn't the city's total. Shares and averages are fine."
+    description: "Seconds from opening to closing, added over the cases that have both times, with the closing not before the opening, by the day opened. Sample: the usual build loads only cases opened in the first 8 minutes of each hour, so this isn't the city's total. Shares and averages are fine."
     type: simple
     type_params:
       measure: cases_311_resolution_seconds_sum
@@ -113,7 +113,7 @@ metrics:
 
   - name: cases_311_resolved_timed
     label: "311 Resolved Cases (Timed)"
-    description: "311 cases with a known time from opening to closing, by the day opened. Sample: the usual build loads only cases opened in the first 8 minutes of each hour, so this isn't the city's total. Shares and averages are fine."
+    description: "311 cases with both times and the closing not before the opening, by the day opened. Sample: the usual build loads only cases opened in the first 8 minutes of each hour, so this isn't the city's total. Shares and averages are fine."
     type: simple
     type_params:
       measure: cases_311_resolved_with_hours_count
@@ -147,21 +147,21 @@ metrics:
       measure: fire_911_call_count
 
   - name: median_permit_issuance_days
-    description: "The middle number of days from filing to issue, over the permit records filed in a period (one for each address) that have been issued. Those not issued yet are left out, so recent periods look faster than they will be. Most records are over-the-counter alterations issued within days, so filter permit__permit_type_desc to ask about one kind, such as new construction."
+    description: "The middle number of days from filing to issue, over the permit records filed in a period that have been issued (a permit number can have several records, such as one for each address). Those not issued yet are left out, so recent periods look faster than they will be. Most records are over-the-counter alterations issued within days, so filter permit__permit_type_desc to ask about one kind, such as new construction."
     label: "Median Days From Filing To Permit Issue"
     type: simple
     type_params:
       measure: permit_issuance_days_median
 
   - name: median_bike_ride_minutes
-    description: "The length of a typical Bay Wheels ride, in minutes: the middle value over the loaded rides that start in San Francisco. A few very long rides don't move it."
+    description: "The length of a typical Bay Wheels ride, in minutes: the middle value over the loaded rides that start in San Francisco and have an end time that isn't before the start. A few very long rides don't move it. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals and their changes from month to month say nothing about ridership. Shares and averages are fine."
     label: "Median Bay Wheels Ride (Minutes)"
     type: simple
     type_params:
       measure: bike_ride_minutes_median
 
   - name: avg_bike_ride_minutes
-    description: "The mean length of a Bay Wheels ride in minutes. Bikes that weren't returned for hours pull it above median_bike_ride_minutes."
+    description: "The mean length of a Bay Wheels ride in minutes, over rides with an end time that isn't before the start. Bikes that weren't returned for hours pull it above median_bike_ride_minutes. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals and their changes from month to month say nothing about ridership. Shares and averages are fine."
     label: "Average Bay Wheels Ride (Minutes)"
     type: simple
     type_params:
@@ -183,7 +183,7 @@ metrics:
 
   - name: bike_rides
     label: "Bay Wheels Rides"
-    description: "Bay Wheels rides starting in San Francisco. A group present only in another joined metric contributes zero rides."
+    description: "Bay Wheels rides starting in San Francisco. A group present only in another joined metric contributes zero rides. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals and their changes from month to month say nothing about ridership. Shares and averages are fine."
     type: simple
     type_params:
       measure:
@@ -192,28 +192,28 @@ metrics:
 
   - name: electric_bike_rides
     label: "Bay Wheels Electric Rides"
-    description: "Total Bay Wheels electric bike rides starting in San Francisco."
+    description: "Total Bay Wheels electric bike rides starting in San Francisco. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals and their changes from month to month say nothing about ridership. Shares and averages are fine."
     type: simple
     type_params:
       measure: electric_bike_ride_count
 
   - name: member_bike_rides
     label: "Bay Wheels Member Rides"
-    description: "Total Bay Wheels rides taken by annual/monthly members."
+    description: "Total Bay Wheels rides taken by annual/monthly members. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals and their changes from month to month say nothing about ridership. Shares and averages are fine."
     type: simple
     type_params:
       measure: member_bike_ride_count
 
   - name: permits_filed
     label: "Building Permits Filed"
-    description: "Permit applications counted once for each address they cover, by the day filed. One permit number with three addresses counts three times. Answers how many permit records were filed. For different permit numbers use funnel_permits_filed, and for permits on parcels of the tax roll assessed_parcel_permits_filed. Includes every type, and most are over-the-counter alterations."
+    description: "Permit records in the city's permit file, by the day filed. One permit number can have several records, such as one for each address it covers, and each counts. Answers how many permit records were filed. For different permit numbers use funnel_permits_filed, and for permits on parcels of the tax roll assessed_parcel_permits_filed. Includes every type, and most are over-the-counter alterations."
     type: simple
     type_params:
       measure: permits_filed_count
 
   - name: permits_issued_30d
     label: "Permits Issued Within 30 Days (Inclusive)"
-    description: "Of the permit records filed in a period (one for each address, see permits_filed), those issued within 30 days of filing, day 30 included."
+    description: "Of the permit records filed in a period (see permits_filed), those issued within 30 days of filing, day 30 included."
     type: simple
     type_params:
       measure: permits_issued_30d_count
@@ -264,7 +264,7 @@ metrics:
   # --- Derived Metrics (No Offset — Rollup-Safe in ClickHouse Lattice) ---
   - name: classic_bike_rides
     label: "Bay Wheels Classic Rides"
-    description: "Non-electric Bay Wheels rides."
+    description: "Non-electric Bay Wheels rides. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals and their changes from month to month say nothing about ridership. Shares and averages are fine."
     type: derived
     type_params:
       expr: "bike_rides - electric_bike_rides"
@@ -285,7 +285,7 @@ metrics:
   # --- Ratio Metrics (Decomposed Sum/Count for ClickHouse Level 1 -> Level 2 Rollups!) ---
   - name: electric_bike_share
     label: "Electric Bike Share"
-    description: "Share of Bay Wheels rides taken on electric bikes."
+    description: "Share of Bay Wheels rides taken on electric bikes. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals and their changes from month to month say nothing about ridership. Shares and averages are fine."
     type: ratio
     type_params:
       numerator: electric_bike_rides
@@ -365,7 +365,7 @@ metrics:
 
   - name: rolling_28d_bike_rides
     label: "Rolling 28-Day Bay Wheels Rides"
-    description: "Bay Wheels rides in the 28 days that end on each day. The loaded data starts on July 1, 2026 in the usual build, so the first 27 days cover fewer than 28."
+    description: "Bay Wheels rides in the 28 days that end on each day. The loaded data starts on July 1, 2026 in the usual build, so the first 27 days cover fewer than 28. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals and their changes from month to month say nothing about ridership. Shares and averages are fine."
     type: cumulative
     type_params:
       measure: bike_ride_count
@@ -556,7 +556,7 @@ metrics:
 
   - name: max_bike_duration_seconds
     label: "Max Bay Wheels Trip Duration (Seconds)"
-    description: "Maximum trip duration in seconds across Bay Wheels rides."
+    description: "Maximum trip duration in seconds across Bay Wheels rides. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals and their changes from month to month say nothing about ridership. Shares and averages are fine."
     type: simple
     type_params:
       measure: bike_duration_seconds_max
@@ -573,7 +573,7 @@ metrics:
 
   - name: rainy_day_bike_rides
     label: "Rainy-Day Bay Wheels Rides"
-    description: "Bay Wheels rides on days with at least 2 mm of rain. Include zero for groups that have rides only on dry days."
+    description: "Bay Wheels rides on days with at least 2 mm of rain. Include zero for groups that have rides only on dry days. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals and their changes from month to month say nothing about ridership. Shares and averages are fine."
     type: derived
     type_params:
       expr: case when bike_rides > 0 then coalesce(wet_rides, 0) else 0 end

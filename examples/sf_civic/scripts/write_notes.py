@@ -50,7 +50,7 @@ AGGREGATIONS = {
     "min": "MIN({})",
     "max": "MAX({})",
     "median": "MEDIAN({})",
-    "sum_boolean": "SUM(CASE WHEN {} THEN 1 ELSE 0 END)",
+    "stddev": "STDDEV_SAMP({})",
     "any": "BOOL_OR({})",
     "max_by": "the {} of the last row",
     "min_by": "the {} of the first row",
@@ -65,6 +65,7 @@ class NotesWriter:
         self.models = {model.name: model for model in manifest.semantic_models}
         self.metrics = {metric.name: metric for metric in manifest.metrics}
         self.docs = lib.column_docs()
+        self.calculated = lib.load_manifest().get("dimensions", [])
         self.connection = lib.connect(database)
         # For each entity, the models with one row for each of its values.
         self.entity_homes: dict[str, list[tuple[Any, Any]]] = collections.defaultdict(list)
@@ -105,7 +106,7 @@ class NotesWriter:
                 item.where_sql_template,
             )
             text = re.sub(
-                r"{{\s*Metric\(\s*'([^']+)'\s*,\s*(\[[^\]]*\])\s*\)\s*}}",
+                r"{{\s*Metric\(\s*'([^']+)'\s*,\s*(?:group_by\s*=\s*)?(\[[^\]]*\])\s*\)\s*}}",
                 lambda m: f"[metric {m[1]} for each {m[2]}]",
                 text,
             )
@@ -193,11 +194,16 @@ class NotesWriter:
             return f"Running calculation {how} of {base}. For a longer period than a day, the value of its {period} day." + only
         conversion = params.conversion_type_params
         window = conversion.window
+        same = [
+            f"`{item.base_property}` of the start and `{item.conversion_property}` of the conversion"
+            for item in conversion.constant_properties or ()
+        ]
+        match = f" Only pairs with the same {'; the same '.join(same)}." if same else ""
         within = f" within {window.count} {window.granularity}s" if window else ""
         return (
             f"Conversion ({conversion.calculation.value}) for each {conversion.entity}{within}. "
             f"Starts: {self.metric_input(conversion.base_metric)}. "
-            f"Conversions: {self.metric_input(conversion.conversion_metric)}." + only
+            f"Conversions: {self.metric_input(conversion.conversion_metric)}." + match + only
         )
 
     def first_model(self, metric: Any) -> Any:
@@ -238,6 +244,17 @@ class NotesWriter:
                     derived[dimension.name] = f"`{dimension.expr}`"
         if derived:
             lines += ["", "## Derived columns", ""] + [f"- {name}: {how}" for name, how in derived.items()]
+        meanings = {
+            dimension.name: dimension.description
+            for model in models
+            for dimension in model.dimensions
+            if dimension.description
+        }
+        if meanings:
+            lines += ["", "## What some columns mean", ""] + [f"- {name}: {text}" for name, text in meanings.items()]
+        calculated = self.calculated_dimensions(models)
+        if calculated:
+            lines += ["", "## Calculated for each row of this table", ""] + calculated
         lines += ["", "## Keys and joins", ""] + self.joins(table, models)
         paths = self.usual_paths(models)
         if paths:
@@ -245,6 +262,18 @@ class NotesWriter:
         if has_metrics:
             lines += ["", f"Metrics on this table: metrics/{alias}.md"]
         return "\n".join(lines) + "\n"
+
+    def calculated_dimensions(self, models: list[Any]) -> list[str]:
+        """The dimensions of `calculated_dimensions.yml` for the entities that these models have one row for."""
+        keys = {e.name for model in models for e in model.entities if e.type.value in ("primary", "unique")}
+        lines = []
+        for item in self.calculated:
+            if item["entity"] not in keys:
+                continue
+            uses = [*item.get("dimensions", ()), *item.get("metrics", ())]
+            text = f"{item.get('description') or ''} `{item['expr']}`, from {', '.join(f'`{name}`' for name in uses)}."
+            lines.append(f"- {item['name']}: {text.strip()}")
+        return lines
 
     def joins(self, table: str, models: list[Any]) -> list[str]:
         """One line for each key of the table and for each other table that it joins to."""
@@ -276,7 +305,12 @@ class NotesWriter:
 
     def write(self, directory: Path) -> None:
         """Write the pages, and a first page that lists the tables."""
-        shutil.rmtree(directory, ignore_errors=True)
+        readme = directory / "README.md"
+        # Only earlier notes are replaced, so that a wrong `--out` doesn't delete other files.
+        if directory.exists() and any(directory.iterdir()):
+            if not (readme.is_file() and readme.read_text().startswith(README.splitlines()[0])):
+                raise SystemExit(f"{directory} has other files. Give a new or empty folder, or one with earlier notes.")
+            shutil.rmtree(directory)
         (directory / "tables").mkdir(parents=True)
         (directory / "metrics").mkdir()
         metrics_of_table: dict[str, list[Any]] = collections.defaultdict(list)

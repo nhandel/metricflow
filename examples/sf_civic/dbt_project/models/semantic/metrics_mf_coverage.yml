@@ -2,14 +2,14 @@ metrics:
   # --- Feature #1: agg: median ---
   - name: median_fire_response_seconds
     label: "Median Fire/EMS Response Time (Seconds)"
-    description: "The usual answer to how long the Fire Department takes to arrive: the middle number of seconds from the 911 call to a unit on scene. Each unit sent counts, not only the first to arrive, and units without an arrival time are left out. For emergencies, filter fire_dispatch__priority = '3' (lights and sirens). See avg_fire_response_seconds and fire_response_seconds_p90. From a sample: the usual build loads only calls received in the first 15 minutes of each hour. A share, average or percentile of it is still fine."
+    description: "The usual answer to how long the Fire Department takes to arrive: the middle number of seconds from the 911 call to a unit on scene. Each unit sent counts, not only the first to arrive, and units without an arrival time are left out. For emergencies, filter fire_dispatch__priority = '3' (lights and sirens by the first priority; the few units coded E also end as 3). See avg_fire_response_seconds and fire_response_seconds_p90. From a sample: the usual build loads only calls received in the first 15 minutes of each hour. A share, average or percentile of it is still fine."
     type: simple
     type_params:
       measure: fire_response_seconds_median
 
   - name: median_311_resolution_hours
     label: "Median 311 Resolution Time (Hours)"
-    description: "Exact continuous median (50th percentile) 311 case resolution time in hours via agg: median. From a sample: the usual build loads only cases opened in the first 8 minutes of each hour. A share, average or percentile of it is still fine."
+    description: "Exact continuous median (50th percentile) 311 case resolution time in hours via agg: median, over cases closed not before they were opened. From a sample: the usual build loads only cases opened in the first 8 minutes of each hour. A share, average or percentile of it is still fine."
     type: simple
     type_params:
       measure: cases_311_resolution_hours_median
@@ -134,14 +134,14 @@ metrics:
   # --- Feature #12: Non-day native time granularities (hour, week, month) ---
   - name: hourly_bike_rides
     label: "Bay Wheels Rides (Native Hourly)"
-    description: "Bay Wheels ride count at native hour granularity backed by dim_time_spine_hourly."
+    description: "Bay Wheels ride count at native hour granularity backed by dim_time_spine_hourly. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals and their changes from month to month say nothing about ridership. Shares and averages are fine."
     type: simple
     type_params:
       measure: hourly_bike_ride_count
 
   - name: hourly_bike_rides_timespine_filled
     label: "Bay Wheels Rides (Hourly Time-Spine Zero-Filled)"
-    description: "Native hour-granularity Bay Wheels rides outer-joined to dim_time_spine_hourly with fill_nulls_with: 0."
+    description: "Native hour-granularity Bay Wheels rides outer-joined to dim_time_spine_hourly with fill_nulls_with: 0. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals and their changes from month to month say nothing about ridership. Shares and averages are fine."
     type: simple
     type_params:
       measure:
@@ -158,7 +158,7 @@ metrics:
 
   - name: weekly_pulse_bike_rides
     label: "Weekly City Pulse Bike Rides (Native Weekly)"
-    description: "Weekly Bay Wheels ride total at native week granularity over exec_city_pulse_weekly."
+    description: "Weekly Bay Wheels ride total at native week granularity over exec_city_pulse_weekly. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals and their changes from month to month say nothing about ridership. Shares and averages are fine."
     type: simple
     type_params:
       measure: weekly_pulse_bike_rides_sum
@@ -173,7 +173,7 @@ metrics:
   # --- Feature #13: Nested derived-of-derived metrics ---
   - name: net_ebike_minus_classic_rides
     label: "Net E-Bike Minus Classic Rides (Derived of Derived)"
-    description: "Derived metric referencing another derived metric (classic_bike_rides): electric_bike_rides - classic_bike_rides."
+    description: "Derived metric referencing another derived metric (classic_bike_rides): electric_bike_rides - classic_bike_rides. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals and their changes from month to month say nothing about ridership. Shares and averages are fine."
     type: derived
     type_params:
       expr: "electric_bike_rides - classic_bike_rides"
@@ -193,7 +193,7 @@ metrics:
 
   - name: ebike_spread_per_classic_ride
     label: "E-Bike Spread per Classic Ride (2-Level Derived of Derived)"
-    description: "Two-level nested derived metric dividing derived-of-derived net_ebike_minus_classic_rides by derived classic_bike_rides."
+    description: "Two-level nested derived metric dividing derived-of-derived net_ebike_minus_classic_rides by derived classic_bike_rides. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals and their changes from month to month say nothing about ridership. Shares and averages are fine."
     type: derived
     type_params:
       expr: "1.0 * net_ebike_minus_classic_rides / nullif(classic_bike_rides, 0)"
@@ -204,7 +204,7 @@ metrics:
   # --- Feature #14: Filtered ratio numerator and/or denominator ---
   - name: rainy_day_bike_ride_share
     label: "Rainy-Day Share of Bay Wheels Rides (Filtered Ratio Numerator)"
-    description: "Rides on rainy days divided by all rides. A dry period with rides has a zero share."
+    description: "Rides on rainy days divided by all rides. A dry period with rides has a zero share. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals and their changes from month to month say nothing about ridership. Shares and averages are fine."
     type: ratio
     type_params:
       numerator:

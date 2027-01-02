@@ -243,7 +243,7 @@ semantic_models:
       - name: call_type_group
         type: categorical
       - name: priority
-        description: "The priority the call was given: 3 is an emergency with lights and sirens, 2 without them. The other codes are rare."
+        description: "The priority the call was given first: 3 is an emergency with lights and sirens, 2 without them. A few units have E or I, and their final priority is 3."
         type: categorical
       - name: unit_type
         type: categorical
@@ -339,7 +339,7 @@ semantic_models:
         expr: gross_paid_usd
 
   - name: building_permits
-    description: "SF building permits, one row for each address of a permit application, not one for each permit: a permit with three addresses has three rows."
+    description: "SF building permits, one row for each permit record of the city's file, not one for each permit: a permit number can have several records, such as one for each address."
     model: ref('fct_building_permits')
     defaults:
       agg_time_dimension: filed_date
@@ -427,7 +427,7 @@ semantic_models:
         expr: eviction_id
 
   - name: bike_trips
-    description: "Bay Wheels bike share trips snapped to SF start blocks, neighborhoods & daily weather."
+    description: "Bay Wheels bike share trips snapped to SF start blocks, neighborhoods & daily weather. Sample: the usual build loads at most 15,000 rides a month, picked by a hash of the ride ID, so counts aren't totals and their changes from month to month say nothing about ridership. Shares and averages are fine."
     model: ref('fct_bike_trips')
     defaults:
       agg_time_dimension: trip_date

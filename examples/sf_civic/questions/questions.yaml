@@ -269,8 +269,8 @@ questions:
       per_landing:
         expr: CASE WHEN landings >= 150 THEN passengers / landings END
         metrics:
-        - {name: sfo_deplaned_passengers, alias: passengers}
-        - {name: sfo_passenger_landings, alias: landings}
+        - {name: sfo_deplaned_passengers, filter: '{{ Dimension(''sfo_passenger__is_matched_month'') }} = 1', alias: passengers}
+        - {name: sfo_passenger_landings, filter: '{{ Dimension(''sfo_landing__is_matched_month'') }} = 1', alias: landings}
     columns: [sfo_airline__airline_name, per_landing]
 - id: q12
   kind: similar
@@ -342,10 +342,11 @@ questions:
     order_by: [-reached, metric_time__day]
     limit: 1
     define:
+      from_july: {running: earthquakes, filter: '{{ TimeDimension(''metric_time'', ''day'') }} >= ''2026-07-01'''}
       reached:
         expr: CASE WHEN so_far >= 200 THEN 1 ELSE 0 END
         metrics:
-        - {name: cumulative_earthquakes, alias: so_far}
+        - {name: from_july, alias: so_far}
     columns: [metric_time__day]
 - id: q15
   kind: filter
@@ -472,7 +473,7 @@ questions:
     limit: 1
     define:
       dollars_less:
-        expr: august - september
+        expr: COALESCE(august, 0) - COALESCE(september, 0)
         metrics:
         - {name: parking_revenue_usd, filter: '{{ TimeDimension(''metric_time'', ''day'') }} BETWEEN ''2026-08-01''
             AND ''2026-08-31''', alias: august}
@@ -720,7 +721,7 @@ questions:
     limit: 1
     define:
       fewer:
-        expr: august - september
+        expr: COALESCE(august, 0) - COALESCE(september, 0)
         metrics:
         - {name: registered_businesses, filter: '{{ TimeDimension(''metric_time'', ''day'') }} BETWEEN ''2026-08-01''
             AND ''2026-08-31''', alias: august}
@@ -1065,7 +1066,8 @@ questions:
     order_by: [-reached, metric_time__day]
     limit: 1
     define:
-      so_far: {running: bart_selected_pair_downtown_inbound_trips}
+      so_far: {running: bart_selected_pair_downtown_inbound_trips, filter: '{{ TimeDimension(''metric_time'', ''day'')
+          }} >= ''2026-07-01'''}
       reached:
         expr: CASE WHEN total >= 500000 THEN 1 ELSE 0 END
         metrics:

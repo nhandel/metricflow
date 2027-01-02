@@ -2,19 +2,21 @@
 """Let an agent on the command line answer the questions, in one or both ways of asking, and score the answers.
 
 The two ways are `sql`, with the notes of `write_notes.py`, and `ehat`, with the commands of `agent_tools.py`. The agent
-is the `claude` command, which has to be installed and signed in. Runs are kept in `--out`, and a run that is there
-already isn't repeated.
+is the `claude` command, which has to be installed and signed in. Answers are scored against what the SQL of a question
+returns on `--database`. Runs are kept in `--out`, and one that is there already isn't repeated, unless the question, the
+warehouse, the definitions or the commands changed. A run that fails or takes too long counts as `failed`.
 
     hatch run dev-env:python examples/sf_civic/scripts/ask_agent.py --model <model> --only q01,q02
 
 The tokens of a run are counted as if no earlier run had asked anything: repeated runs of one question reuse the text of
 the first one, so they look cheaper than a new question. Text that the agent reuses within its own run still counts as
-reused. `--price` turns the tokens into dollars.
+reused. `--price` turns the tokens into dollars; give REUSED the price of NEW for what a run costs with no reuse at all.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import itertools
 import json
 import logging
@@ -78,8 +80,11 @@ big_share: {numerator: big_orders, denominator: orders}
 last_month: {expr: "orders - before", metrics: [orders, {name: orders, alias: before, offset_window: 1 month}]}
 week_total: {running: orders, window: 7 days}'
 
-Aggregations: sum, count, count_distinct, average, min, max, median, percentile. A definition can have a `filter`, written
+Aggregations: sum, count, count_distinct, average, min, max, median, percentile, stddev. A definition can have a `filter`, written
 like --where."""
+
+# The commands of `agent_tools.py` that the ehat way may use. It has no `sql`, and can't name another database.
+EHAT_COMMANDS = "search|metric|dimensions|values|models|model|query"
 
 # The command each way adds, its description for the agent, and the other commands it may use.
 WAYS = {
@@ -95,7 +100,10 @@ def prepare(way: str, directory: Path, database: Path) -> None:
     tools = Path(__file__).with_name("agent_tools.py")
     arguments = [sys.executable, str(tools), "--database", str(database.resolve()), *(["sql"] if way == "sql" else [])]
     wrapper = directory / command
-    wrapper.write_text(f'#!/bin/sh\nexec {shlex.join(arguments)} "$@"\n')
+    only = ""
+    if way == "ehat":
+        only = f'case "$1" in {EHAT_COMMANDS}) ;; *) echo "ERROR the commands are {EHAT_COMMANDS}"; exit 2 ;; esac\n'
+    wrapper.write_text(f'#!/bin/sh\n{only}exec {shlex.join(arguments)} "$@"\n')
     wrapper.chmod(0o755)
     if way == "sql":
         subprocess.run(
@@ -103,6 +111,15 @@ def prepare(way: str, directory: Path, database: Path) -> None:
             check=True,
             capture_output=True,
         )
+
+
+def fingerprint(way: str, question: dict[str, Any], database: Path) -> str:
+    """A short name for what a run depends on, so that a run from before a change isn't reused."""
+    warehouse = database.stat()
+    digest = hashlib.sha256(f"{WAYS[way][1]}{PROMPT}{question}{warehouse.st_size}{warehouse.st_mtime_ns}".encode())
+    for path in (lib.MANIFEST, Path(__file__).with_name("agent_tools.py"), Path(__file__).with_name("write_notes.py")):
+        digest.update(path.read_bytes())
+    return digest.hexdigest()[:8]
 
 
 def run_agent(model: str, way: str, question: dict[str, Any], directory: Path, out: Path) -> None:
@@ -131,12 +148,13 @@ def run_agent(model: str, way: str, question: dict[str, Any], directory: Path, o
     out.write_text(process.stdout)
 
 
-def read_run(path: Path) -> tuple[Optional[str], dict[str, int]]:
-    """The last message of a run, and its tokens as if no earlier run had asked anything."""
+def read_run(path: Path) -> tuple[str, dict[str, int]]:
+    """What a run said at its ends, and its tokens as if no earlier run had asked anything."""
     events = [json.loads(line) for line in path.read_text().splitlines() if line.startswith("{")]
     # One entry for each call of the model. Later events of a call have its final usage.
     calls = {event["message"]["id"]: event["message"]["usage"] for event in events if event["type"] == "assistant"}
-    result = next((event for event in reversed(events) if event["type"] == "result"), None)
+    # There is more than one `result` if a command that ran in the background ends after the answer.
+    results = [event for event in events if event["type"] == "result"]
     new = reused = previous = 0
     for usage in calls.values():
         total = sum(
@@ -145,47 +163,26 @@ def read_run(path: Path) -> tuple[Optional[str], dict[str, int]]:
         new += max(0, total - previous)
         reused += previous
         previous = total
-    output = (result or {}).get("usage", {}).get("output_tokens", 0)
-    return (result or {}).get("result"), {"new": new, "reused": reused, "output": output}
-
-
-def answer_of(text: Optional[str]) -> Optional[list[list[Any]]]:
-    """The rows in the agent's last line, or nothing if it didn't answer."""
-    match = re.search(r'\{\s*"answer".*\}', text or "", re.S)
-    if not match:
-        return None
-    try:
-        parsed = json.loads(match[0])
-    except ValueError:
-        return None
-    answer = parsed.get("answer")
-    if not parsed.get("answered") or answer is None:
-        return None
-    # A single value or a single row can come without the outer lists.
-    rows = answer if type(answer) is list else [[answer]]
-    return [row if type(row) is list else [row] for row in rows]
-
-
-def grade(question: dict[str, Any], answer: Optional[list[list[Any]]]) -> str:
-    """`right`, `wrong` or `none`, or `?` if the question has no key."""
-    if answer is None:
-        return "none"
-    if "answer" not in question:
-        return "?"
-    return "right" if lib.same_rows(question["answer"], answer, question["ordered"]) else "wrong"
+    output = sum(result.get("usage", {}).get("output_tokens", 0) for result in results)
+    text = "\n".join(result.get("result") or "" for result in results)
+    return text, {"new": new, "reused": reused, "output": output}
 
 
 def summary(
-    way: str, runs: list[tuple[dict[str, Any], Optional[list[list[Any]]], dict[str, int]]], price: Optional[list[float]]
+    way: str,
+    runs: list[tuple[dict[str, Any], Optional[list[list[Any]]], dict[str, int]]],
+    failed: int,
+    price: Optional[list[float]],
 ) -> list[str]:
     """One row of the table of results."""
-    grades = [grade(question, answer) for question, answer, _ in runs]
+    grades = [lib.grade(question, answer) for question, answer, _ in runs]
     by_question: dict[str, list[str]] = {}
     for question, answer, _ in runs:
         by_question.setdefault(question["id"], []).append(json.dumps(answer))
     pairs = [first == second for answers in by_question.values() for first, second in itertools.combinations(answers, 2)]
-    tokens = {key: statistics.mean(usage[key] for _, _, usage in runs) for key in ("new", "reused", "output")}
-    row = [way, str(len(runs)), str(grades.count("right")), str(grades.count("wrong")), str(grades.count("none"))]
+    # Tokens are the average of the runs that ended. Those of a failed run aren't known.
+    tokens = {key: statistics.fmean([u[key] for _, _, u in runs] or [0]) for key in ("new", "reused", "output")}
+    row = [way, str(len(runs)), str(grades.count("right")), str(grades.count("wrong")), str(grades.count("none")), str(failed)]
     row += [f"{sum(pairs)}/{len(pairs)}"] + [f"{tokens[key]:.0f}" for key in ("new", "reused", "output")]
     if price:
         row.append(f"{sum(amount * tokens[key] for amount, key in zip(price, tokens)) / 1e6:.4f}")
@@ -217,6 +214,12 @@ def main() -> None:
     only = set(filter(None, arguments.only.split(",")))
     questions = lib.load_questions(arguments.questions)["questions"]
     questions = [question for question in questions if not only or question["id"] in only]
+    connection = lib.connect(arguments.database)
+    questions = [
+        {**question, "answer": lib.answer_key(connection, question)} if "sql" in question else question
+        for question in questions
+    ]
+    connection.close()
     ways = arguments.way or list(WAYS)
     out = arguments.out / arguments.model
     with tempfile.TemporaryDirectory() as work:
@@ -224,7 +227,7 @@ def main() -> None:
             (out / way).mkdir(parents=True, exist_ok=True)
             prepare(way, Path(work) / way, arguments.database)
         jobs = [
-            (way, question, out / way / f"{question['id']}_{number}.jsonl")
+            (way, question, out / way / f"{question['id']}_{number}_{fingerprint(way, question, arguments.database)}.jsonl")
             for number in range(arguments.runs)
             for question in questions
             for way in ways
@@ -232,19 +235,19 @@ def main() -> None:
         with ThreadPoolExecutor(arguments.workers) as pool:
             list(pool.map(lambda job: run_agent(arguments.model, job[0], job[1], Path(work) / job[0], job[2]), jobs))
 
-    header = ["way", "runs", "right", "wrong", "none", "same pairs", "new tokens", "reused", "output"]
+    header = ["way", "runs", "right", "wrong", "none", "failed", "same pairs", "new tokens", "reused", "output"]
     table = [header + (["dollars per run"] if arguments.price else [])]
     for way in ways:
         runs = []
+        failed = sum(job_way == way and not path.exists() for job_way, _, path in jobs)
         for job_way, question, path in jobs:
             if job_way == way and path.exists():
                 text, usage = read_run(path)
-                answer = answer_of(text)
+                answer = lib.answer_of(text)
                 runs.append((question, answer, usage))
-                if grade(question, answer) != "right":
-                    print(f"{way} {path.stem}: {grade(question, answer)} {json.dumps(answer)[:100]}")
-        if runs:
-            table.append(summary(way, runs, arguments.price))
+                if lib.grade(question, answer) != "right":
+                    print(f"{way} {path.stem}: {lib.grade(question, answer)} {json.dumps(answer)[:100]}")
+        table.append(summary(way, runs, failed, arguments.price))
     widths = [max(len(row[index]) for row in table) for index in range(len(header) + bool(arguments.price))]
     for row in table:
         print("  ".join(value.ljust(width) for value, width in zip(row, widths)).rstrip())

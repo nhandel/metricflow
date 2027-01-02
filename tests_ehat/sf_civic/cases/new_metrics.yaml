@@ -31,8 +31,9 @@
 
 - name: fire_percentiles_of_emergencies
   about: "The median and the discrete percentile are on the table that has the priority."
-  metrics: [median_fire_response_seconds]
+  metrics: [median_fire_response_seconds, fire_response_seconds_p90_discrete]
   group_by: [fire_dispatch__priority]
-  columns: [fire_dispatch__priority, median_fire_response_seconds]
+  columns: [fire_dispatch__priority, median_fire_response_seconds, fire_response_seconds_p90_discrete]
   rows:
-    - ["3", 180]
+    - ["2", 1000, 1000]
+    - ["3", 150, 240]
