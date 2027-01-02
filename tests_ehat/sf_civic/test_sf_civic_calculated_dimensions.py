@@ -188,6 +188,17 @@ def test_invalid_definition(
     assert any(message in issue.message for issue in issues if issue.level == "ERROR"), issues
 
 
+def _own_max_by(model_name: str, **settings: object) -> Mapping[str, object]:
+    """A metric with its own aggregation."""
+    aggregation_params = {
+        "semantic_model": model_name,
+        "agg": "max_by",
+        "agg_params": {"order_by": "week_start"},
+        **settings,
+    }
+    return {"type": "simple", "type_params": {"expr": "1", "metric_aggregation_params": aggregation_params}}
+
+
 @pytest.mark.parametrize(
     "metric, message",
     (
@@ -208,38 +219,20 @@ def test_invalid_definition(
             },
             "isn't valid. `period_agg: average` isn't available for `max_by`",
         ),
-        *(
-            (
-                {
-                    "type": "simple",
-                    "type_params": {
-                        "expr": "1",
-                        "metric_aggregation_params": {
-                            "semantic_model": model_name,
-                            "agg": "max_by",
-                            "agg_params": {"order_by": "week_start"},
-                            **settings,
-                        },
-                    },
-                },
-                f"isn't valid. {message}",
-            )
-            for model_name, settings, message in (
-                ("building_permits", {"agg_params": {}}, "`max_by` needs an `order_by`"),
-                ("building_permits", {"where": "is_issued = 1"}, "`where` is only for measures"),
-                (
-                    "building_permits",
-                    {"non_additive_dimension": {"name": "filed_date"}},
-                    "`max_by` can't have a `non_additive_dimension`",
-                ),
-                (
-                    "businesses_scd2",
-                    {},
-                    "`max_by` can't choose a row, as semantic model `businesses_scd2` has rows that",
-                ),
-                ("city_pulse_weekly_mf", {}, "`max_by` needs a primary or unique entity"),
-            )
+        (
+            _own_max_by("building_permits", agg_params={}),
+            "isn't valid. `max_by` needs an `order_by`",
         ),
+        (_own_max_by("building_permits", where="is_issued = 1"), "isn't valid. `where` is only for measures"),
+        (
+            _own_max_by("building_permits", non_additive_dimension={"name": "filed_date"}),
+            "isn't valid. `max_by` can't have a `non_additive_dimension`",
+        ),
+        (
+            _own_max_by("businesses_scd2"),
+            "isn't valid. `max_by` can't choose a row, as semantic model `businesses_scd2` has rows that",
+        ),
+        (_own_max_by("city_pulse_weekly_mf"), "isn't valid. `max_by` needs a primary or unique entity"),
     ),
 )
 def test_invalid_metric(
