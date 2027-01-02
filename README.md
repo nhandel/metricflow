@@ -383,7 +383,8 @@ For the prices 2, 4, 4, 4, 5, 5, 7 and 9, it's 2.138. It's a floating-point numb
   cumulative sum.
 - `fill_nulls_with` is an error, as 0 would say that all values are the same. Conversion metrics can't use it, as they need a
   number of events.
-- A NaN or an infinity in the values isn't supported. DuckDB stops the whole query then, also for the other groups.
+- A NaN or an infinity in the values isn't supported. It can stop the whole query on DuckDB, also for the other groups. If it's
+  the only value in its group, the result is NULL.
 - Values become floating-point first, so for numbers with more than about 15 digits, differences in the last digits are lost.
 
 ## Count the rows with a condition
@@ -396,7 +397,8 @@ There are two ways, which differ if a group has no such row:
 | `{name: open_orders, agg: count, where: status = 'open'}` | No row, or empty next to other metrics |
 
 A metric with its own `agg` uses `agg: count`, `expr: "1"` and a `filter` for the second way. With a `non_additive_dimension`,
-use the first way, as the second one gives the count of the last day that has an open order, which can be an old number.
+use the first way. The second one only chooses from the days that have an open order, so it can give the count of another day.
+Which day it is depends on the `window_choice`.
 
 MetricFlow's `sum_boolean` was the first way. It doesn't exist in ehat, and the error has the replacement.
 

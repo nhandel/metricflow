@@ -5,10 +5,11 @@ The replacement with `sum` has the same rows as `sum_boolean` had. The one with 
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import textwrap
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 
 import pytest
 from ehat_semantics.sql.sql_table import SqlTable
@@ -48,6 +49,8 @@ semantic_model:
   dimensions:
     - {name: ordered_at, type: time, type_params: {time_granularity: day}}
     - {name: status, type: categorical}
+    - {name: price, type: categorical}
+    - {name: is_open_now, type: categorical, expr: is_open}
 """
 
 # The `expr` in YAML, and the number of matching orders in January, February and March.
@@ -56,6 +59,8 @@ _EXPR_CASES: Sequence[tuple[str, tuple[int, int, int]]] = (
     # Without quotes, these wouldn't be valid in YAML, or end at the `#`.
     ("""expr: "'open' = status" """, (1, 2, 0)),
     ("""expr: "status = 'open' AND status <> ' # '" """, (1, 2, 0)),
+    # Without quotes, this is only valid with a line for each setting.
+    ("""expr: "status IN ('open', 'packed') AND COALESCE(price, 0) <> 5" """, (1, 1, 0)),
     # Comments, also in the last line
     ("expr: |\n  status = 'open'  -- not sent yet\n  OR price > 300  -- or expensive", (1, 2, 1)),
     # The column with the name of the measure or metric
@@ -78,34 +83,53 @@ def schema(
     ddl_sql_client.execute(f"DROP TABLE {table.sql}")
 
 
-def _create_measure(**settings: str) -> str:
+def _join(settings: Iterable[str], in_one_line: bool) -> str:
+    """Join settings, each of which is YAML, in one of the two styles: `{name: a, agg: sum}`, or a line for each setting."""
+    if in_one_line:
+        return "{" + ", ".join(setting for setting in settings if setting) + "}"
+    return "\n" + textwrap.indent("\n".join(settings), "  ")
+
+
+def _create_measure(in_one_line: bool = False, **settings: str) -> str:
     """Return the YAML for a measure and its metric `is_open`. Each setting is YAML as well, e.g. `agg: sum`."""
-    text = "\n".join(("name: is_open", "create_metric: true", *settings.values()))
-    return f"{_YAML}  measures:\n    -\n{textwrap.indent(text, ' ' * 6)}\n"
+    measure = _join(("name: is_open", "create_metric: true", *settings.values()), in_one_line)
+    return f"{_YAML}  measures:\n    - {textwrap.indent(measure, ' ' * 4)}\n"
 
 
-def _create_metric(**settings: str) -> str:
+def _create_metric(in_one_line: bool = False, **settings: str) -> str:
     """Return the YAML for a metric `is_open` with its own aggregation."""
-    aggregation = "\n".join(text for name, text in settings.items() if name not in ("expr", "filter"))
-    return (
-        f"{_YAML}---\nmetric:\n  name: is_open\n  type: simple\n  {settings.get('filter', '')}\n  type_params:\n"
-        f"{textwrap.indent(settings['expr'], ' ' * 4)}\n    metric_aggregation_params:\n      semantic_model: orders\n"
-        f"{textwrap.indent(aggregation, ' ' * 6)}\n"
-    )
+    aggregation = (text for name, text in settings.items() if name not in ("expr", "filter"))
+    aggregation_text = f"metric_aggregation_params: {_join(('semantic_model: orders', *aggregation), in_one_line)}"
+    type_params = f"type_params: {_join((settings['expr'], aggregation_text), in_one_line)}"
+    metric = _join(("name: is_open", "type: simple", settings.get("filter", ""), type_params), in_one_line)
+    return f"{_YAML}---\nmetric: {metric}\n"
 
 
 def _copy_replacements(yaml: str) -> Sequence[Mapping[str, str]]:
-    """Return the settings for `sum` and the ones for `count` from the error, e.g. `{"agg": "agg: sum", ...}`."""
+    """Return the settings for `sum` and the ones for `count` from the error, e.g. `{"agg": "agg: sum", ...}`.
+
+    For a metric, the error only has the condition for the `filter`. This replaces the columns in it with dimensions.
+    """
     with pytest.raises(SemanticManifestValidationException) as exception_info:
         _load_manifest(yaml, "shop")
+    message = str(exception_info.value)
     replacements: list[dict[str, str]] = []
-    for text, name in re.findall(r"`((agg|expr|where): [^`]*)`", str(exception_info.value)):
+    for text, name in re.findall(r"`((agg|expr|where): [^`]*)`", message):
         if name == "agg":
             replacements.append({})
         # With several lines, the indentation would be wrong after copying it.
         assert "\n" not in text
         replacements[-1][name] = text
     assert replacements[0] == {"agg": "agg: sum_boolean"}
+    condition = re.search("says the same as `([^`]*)`", message)
+    if condition:
+        dimension_names = {"status": "status", "price": "price", "is_open": "is_open_now"}
+        filter_sql = re.sub(
+            r"\b(status|price|is_open)\b",
+            lambda match: f"{{{{ Dimension('order__{dimension_names[match[0]]}') }}}}",
+            condition[1],
+        )
+        replacements[-1]["filter"] = f"filter: {json.dumps(filter_sql)}"
     return replacements[1:]
 
 
@@ -117,40 +141,50 @@ def _check_metric(
     _check_rows(engine, sql_client, ("is_open",), group_by_names, (), expected_rows)
 
 
-def _get_rows(numbers: Sequence[int]) -> Sequence[Sequence[object]]:
+def _get_rows(numbers: Sequence[int]) -> Sequence[tuple[object, int]]:
     return tuple(zip((_JAN, _FEB, _MAR), numbers))
 
 
+def _get_rows_without_0(numbers: Sequence[int]) -> Sequence[tuple[object, int]]:
+    return tuple(row for row in _get_rows(numbers) if row[1] != 0)
+
+
+@pytest.mark.parametrize("in_one_line", (False, True))
 @pytest.mark.parametrize(
     "expr, where, numbers",
     (
         *((expr, "", numbers) for expr, numbers in _EXPR_CASES),
-        ("expr: status = 'open'", "where: |\n  price > 10  -- not cheap", (1, 1, 0)),
+        ("expr: status = 'open'", 'where: "price > 10  -- not cheap\\n"', (1, 1, 0)),
     ),
 )
 def test_measure(  # noqa: D103
-    ddl_sql_client: SqlClientWithDDLMethods, schema: str, expr: str, where: str, numbers: Sequence[int]
+    ddl_sql_client: SqlClientWithDDLMethods,
+    schema: str,
+    expr: str,
+    where: str,
+    numbers: Sequence[int],
+    in_one_line: bool,
 ) -> None:
     sum_settings, count_settings = _copy_replacements(_create_measure(agg="agg: sum_boolean", expr=expr, where=where))
-    _check_metric(ddl_sql_client, _create_measure(**{"where": where, **sum_settings}), schema, _get_rows(numbers))
-    rows_without_0 = tuple(row for row in _get_rows(numbers) if row[1] != 0)
-    _check_metric(ddl_sql_client, _create_measure(**count_settings), schema, rows_without_0)
+    sum_yaml = _create_measure(in_one_line, **{"where": where, **sum_settings})
+    _check_metric(ddl_sql_client, sum_yaml, schema, _get_rows(numbers))
+    count_yaml = _create_measure(in_one_line, **count_settings)
+    _check_metric(ddl_sql_client, count_yaml, schema, _get_rows_without_0(numbers))
 
 
+@pytest.mark.parametrize("in_one_line", (False, True))
 @pytest.mark.parametrize("expr, numbers", _EXPR_CASES)
 def test_metric(  # noqa: D103
-    ddl_sql_client: SqlClientWithDDLMethods, schema: str, expr: str, numbers: Sequence[int]
+    ddl_sql_client: SqlClientWithDDLMethods, schema: str, expr: str, numbers: Sequence[int], in_one_line: bool
 ) -> None:
     sum_settings, count_settings = _copy_replacements(_create_metric(agg="agg: sum_boolean", expr=expr))
-    _check_metric(ddl_sql_client, _create_metric(**sum_settings), schema, _get_rows(numbers))
-    # The error can't say what the filter is, as that needs dimensions.
-    filter_text = """filter: "{{ Dimension('order__status') }} = 'open'" """
-    _check_metric(ddl_sql_client, _create_metric(**count_settings, filter=filter_text), schema, ((_JAN, 1), (_FEB, 2)))
+    _check_metric(ddl_sql_client, _create_metric(in_one_line, **sum_settings), schema, _get_rows(numbers))
+    _check_metric(ddl_sql_client, _create_metric(in_one_line, **count_settings), schema, _get_rows_without_0(numbers))
 
 
 def test_last_day(ddl_sql_client: SqlClientWithDDLMethods, schema: str) -> None:
     """The last day has no open order, so the number is 0. A `count` would give the one of February, which is old."""
     for create_yaml in (_create_measure, _create_metric):
         settings: dict[str, str] = {"expr": "expr: status = 'open'", "last_day": _LAST_DAY}
-        (sum_settings,) = _copy_replacements(create_yaml(agg="agg: sum_boolean", **settings))
-        _check_metric(ddl_sql_client, create_yaml(**{**settings, **sum_settings}), schema, ((0,),))
+        (sum_settings,) = _copy_replacements(create_yaml(False, agg="agg: sum_boolean", **settings))
+        _check_metric(ddl_sql_client, create_yaml(False, **{**settings, **sum_settings}), schema, ((0,),))

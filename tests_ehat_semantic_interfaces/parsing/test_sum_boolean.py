@@ -88,7 +88,7 @@ def _create_metric(agg: str, **type_params: object) -> Mapping[str, object]:
                 f"match, use `agg: count` without an `expr` and with `where: ({_IS_GIFT}) AND (weight > 2)`.",
             ),
         ),
-        # There is no replacement with `count` for the last day, see `test_sum_boolean_replacement.py`. This measure has no name.
+        # There is no `count` with a `non_additive_dimension`, see `test_sum_boolean_replacement.py`. This measure has no name.
         (
             (
                 {"name": "tag_count", "agg": "count"},

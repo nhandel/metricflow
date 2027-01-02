@@ -65,8 +65,8 @@ def _get_condition(expr: Optional[object], name: Optional[object]) -> str:
 def _describe_problem(subject: str, condition: str, non_additive_dimension: Optional[object], count: str) -> str:
     """Describe the replacements. `count` is the one that leaves out groups without a match.
 
-    There is no such replacement with a `non_additive_dimension`. The condition would come before the choice of the last day,
-    so the result would be the count of the last day that has a match.
+    There is no such replacement with a `non_additive_dimension`. The condition would come before the choice of the day, so the
+    result would be the count of the first or last day that has a match, and not of the first or last day.
     """
     replacement = _to_yaml("expr", f"CASE WHEN {condition} THEN 1 ELSE 0 END")
     return (
@@ -76,7 +76,11 @@ def _describe_problem(subject: str, condition: str, non_additive_dimension: Opti
 
 
 def _to_yaml(key: str, sql: str) -> str:
-    """Return YAML in one line, so that it can be copied, with quotes if the SQL needs them, e.g. for `'a' = tag_name`."""
+    """Return YAML in one line with quotes if the SQL needs them, e.g. for `'a' = tag_name`.
+
+    It can be copied to its own line, and between the braces of `{name: gifts, ...}`, where `tag_name IN ('a', 'b')` needs quotes.
+    """
     if "\n" in sql:
         return f"{key}: {json.dumps(sql, ensure_ascii=False)}"
-    return yaml.safe_dump({key: sql}, width=math.inf, allow_unicode=True).strip()
+    # Without the braces
+    return yaml.safe_dump({key: sql}, default_flow_style=True, width=math.inf, allow_unicode=True).strip()[1:-1]
