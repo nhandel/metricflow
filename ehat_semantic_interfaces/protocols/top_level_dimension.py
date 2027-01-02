@@ -9,10 +9,10 @@ from ehat_semantic_interfaces.type_enums import DimensionType
 
 
 class TopLevelDimension(Protocol):
-    """A dimension of an entity that is calculated from other dimensions of the same entity.
+    """A dimension of an entity that is calculated from other dimensions of the same entity, and from metrics.
 
-    e.g. `order_kind` from `is_gift` and `status` of an order. It isn't in a semantic model, as it doesn't use the columns of a
-    table.
+    e.g. `order_kind` from `is_gift` and `status` of an order, or `customer_group` from the `revenue` of a customer. It isn't in
+    a semantic model, as it doesn't use the columns of a table.
     """
 
     @property
@@ -39,8 +39,14 @@ class TopLevelDimension(Protocol):
 
     @property
     @abstractmethod
+    def metrics(self) -> Sequence[str]:
+        """The names of the metrics that the `expr` uses. Each has one value for each entity, over all time."""
+        pass
+
+    @property
+    @abstractmethod
     def expr(self) -> str:
-        """SQL on `dimensions`, which goes to the warehouse as it is."""
+        """SQL on `dimensions` and `metrics`, which goes to the warehouse as it is."""
         pass
 
     @property

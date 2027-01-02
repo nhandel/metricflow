@@ -8,8 +8,8 @@ from ehat_semantic_interfaces.aggregated_dimensions import find_aggregated_dimen
 from ehat_semantic_interfaces.naming.keywords import DUNDER
 from ehat_semantic_interfaces.protocols import (
     Dimension,
+    SemanticManifest,
     SemanticManifestT,
-    SemanticModel,
     TopLevelDimension,
 )
 from ehat_semantic_interfaces.type_enums import DimensionType, EntityType, SemanticManifestNodeType
@@ -18,6 +18,7 @@ from ehat_semantic_interfaces.validations.top_level_dimension_expr import (
     find_unused_names,
     is_name_of_column,
 )
+from ehat_semantic_interfaces.validations.top_level_dimension_metrics import MetricInputChecker
 from ehat_semantic_interfaces.validations.unique_valid_name import UniqueAndValidNameRule
 from ehat_semantic_interfaces.validations.validator_helpers import (
     FileContext,
@@ -33,14 +34,14 @@ logger = logging.getLogger(__name__)
 
 
 class TopLevelDimensionRule(SemanticManifestValidationRule[SemanticManifestT], Generic[SemanticManifestT]):
-    """Checks the dimensions that are calculated from other dimensions of an entity."""
+    """Checks the dimensions that are calculated from other dimensions of an entity and from metrics."""
 
     @staticmethod
     @validate_safely(whats_being_done="checking the dimensions that are calculated from other dimensions")
     def validate_manifest(semantic_manifest: SemanticManifestT) -> Sequence[ValidationIssue]:  # noqa: D102
         if len(semantic_manifest.dimensions) == 0:
             return ()
-        checker = _TopLevelDimensionChecker(semantic_manifest.semantic_models, semantic_manifest.dimensions)
+        checker = _TopLevelDimensionChecker(semantic_manifest)
         issues: List[ValidationIssue] = []
         for dimension in semantic_manifest.dimensions:
             context = ValidationIssueContext(
@@ -59,17 +60,18 @@ class TopLevelDimensionRule(SemanticManifestValidationRule[SemanticManifestT], G
                 issues.extend(
                     ValidationWarning(
                         context=context,
-                        message=f"The `expr` of dimension `{dimension.name}` doesn't use `{name}`. Remove it from `dimensions`.",
+                        message=f"The `expr` of dimension `{dimension.name}` doesn't use `{name}`. Remove it from `{list_name}`.",
                     )
-                    for name in find_unused_names(dimension.expr, dimension.dimensions)
+                    for list_name, names in (("dimensions", dimension.dimensions), ("metrics", dimension.metrics))
+                    for name in find_unused_names(dimension.expr, names)
                 )
         return issues
 
 
 class _TopLevelDimensionChecker:
-    def __init__(  # noqa: D107
-        self, semantic_models: Sequence[SemanticModel], top_level_dimensions: Sequence[TopLevelDimension]
-    ) -> None:
+    def __init__(self, semantic_manifest: SemanticManifest) -> None:  # noqa: D107
+        semantic_models = semantic_manifest.semantic_models
+        self._metric_checker = MetricInputChecker(semantic_manifest)
         self._role_to_entity: Mapping[str, str] = {
             entity.role: entity.name
             for semantic_model in semantic_models
@@ -88,7 +90,7 @@ class _TopLevelDimensionChecker:
                 (aggregated_dimension.semantic_model.name, aggregated_dimension.dimension)
             )
         self._definitions: Mapping[Tuple[str, str], Sequence[Tuple[str, Dimension]]] = definitions
-        self._top_level_names = [(dimension.entity, dimension.name) for dimension in top_level_dimensions]
+        self._top_level_names = [(dimension.entity, dimension.name) for dimension in semantic_manifest.dimensions]
         # The key of the entity says whether a row has one. Without a column for it, there's nothing to check.
         self._names_without_key = frozenset(
             (semantic_model.primary_entity, semantic_model.name)
@@ -126,23 +128,50 @@ class _TopLevelDimensionChecker:
         if dimension.type is not DimensionType.CATEGORICAL:
             yield f"It can't have `type: {dimension.type.value}` yet. Use `type: categorical`."
 
-        input_names = tuple(dimension.dimensions)
+        input_names = (*dimension.dimensions, *dimension.metrics)
         if len(input_names) == 0:
-            yield "List the dimensions that its `expr` uses in `dimensions`."
+            yield "List the dimensions that its `expr` uses in `dimensions`, and the metrics in `metrics`."
             return
+        for list_name, names_in_list in (("dimensions", dimension.dimensions), ("metrics", dimension.metrics)):
+            for input_name in dict.fromkeys(names_in_list):
+                if names_in_list.count(input_name) > 1:
+                    yield f"`{input_name}` is more than once in `{list_name}`."
+        for input_name in dict.fromkeys(dimension.dimensions):
+            if input_name in dimension.metrics:
+                yield (
+                    f"`{input_name}` is in `dimensions` and in `metrics`, so the `expr` can't say which one it means. Remove "
+                    f"one of them, or use a different name for the dimension or the metric."
+                )
+        for input_name in dict.fromkeys(dimension.dimensions):
+            yield from self._find_problems_with_dimension(entity_name, input_name)
+        for input_name in dict.fromkeys(dimension.metrics):
+            if not self._metric_checker.has_metric(input_name):
+                hint = (
+                    " It's a dimension, so list it in `dimensions`."
+                    if (entity_name, input_name) in self._definitions
+                    else ""
+                )
+                yield f"There is no metric `{input_name}`.{hint}"
+            elif input_name == entity_name:
+                # Its value is from a query of the metric by the entity, which would have two columns with that name.
+                yield f"The metric `{input_name}` has the name of the entity. Use a different name for the metric."
         for input_name in dict.fromkeys(input_names):
-            if input_names.count(input_name) > 1:
-                yield f"`{input_name}` is more than once in `dimensions`."
-            yield from self._find_problems_with_input(entity_name, input_name)
+            if not is_name_of_column(input_name):
+                yield (
+                    f"`{input_name}` can't be an input, as not all warehouses read it as a column. Use a different name for it."
+                )
+        yield from self._metric_checker.find_problems(dimension)
         problem = find_expr_problem(dimension.expr, input_names)
         if problem is not None:
             yield f"{problem} The `expr` is: {dimension.expr}"
 
-    def _find_problems_with_input(self, entity_name: str, input_name: str) -> Iterable[str]:
+    def _find_problems_with_dimension(self, entity_name: str, input_name: str) -> Iterable[str]:
         names = (entity_name, input_name)
         definitions = self._definitions.get(names, ())
         if names in self._top_level_names:
             yield f"`{input_name}` is also a top-level dimension, which can't be an input yet. Use the inputs of that one."
+        elif len(definitions) == 0 and self._metric_checker.has_metric(input_name):
+            yield f"`{input_name}` is a metric and not a dimension of `{entity_name}`. List it in `metrics`."
         elif len(definitions) == 0:
             available_names = ", ".join(
                 f"`{name}`"
@@ -170,5 +199,3 @@ class _TopLevelDimensionChecker:
                     f"`{input_name}` is in semantic model `{model_name}`, which has `primary_entity: {entity_name}` without a "
                     f"column for it. Add it to its `entities`, with the column in `expr`."
                 )
-        if not is_name_of_column(input_name):
-            yield f"`{input_name}` can't be an input, as not all warehouses read it as a column. Use a different name for it."

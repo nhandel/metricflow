@@ -212,6 +212,21 @@
   "top_level_dimension_for_rows_without_a_permit": {
     "not_compiled": "its `permit__inspection_state` isn't a dimension"
   },
+  "top_level_dimension_from_metric": {
+    "not_compiled": "its `intersection__neighborhood__building_activity` isn't a dimension"
+  },
+  "top_level_dimension_from_metric_in_filter": {
+    "not_compiled": "its `geo__neighborhood__building_activity` isn't a dimension"
+  },
+  "top_level_dimension_from_metric_in_query": {
+    "not_compiled": "its `geo__neighborhood__building_activity` isn't a dimension"
+  },
+  "top_level_dimension_from_metric_without_metric": {
+    "not_compiled": "its `neighborhood` isn't a role of the constellation"
+  },
+  "top_level_dimension_from_ratio_and_dimension": {
+    "not_compiled": "its `intersection__neighborhood__case_handling` isn't a dimension"
+  },
   "top_level_dimension_in_filter_of_running_total": {
     "not_compiled": "its `geo__neighborhood__has_parking_meters` isn't a dimension"
   },

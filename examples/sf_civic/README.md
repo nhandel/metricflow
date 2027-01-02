@@ -50,7 +50,7 @@ Add `--check` to the second command to see whether the copy is current without c
 | `dbt_project/models/semantic/` | Semantic models, metrics and saved queries |
 | `default_paths.yml` | Which joins a short name such as `supervisor_district` uses when there are several ways to get there |
 | `calculated_dimensions.yml` | Dimensions that are calculated from many rows, such as whether a permit ever failed an inspection, and metrics that only use some rows, such as the cost of the last permit |
-| `top_level_dimensions.yml` | Dimensions that are calculated from other dimensions, such as the state of a permit |
+| `top_level_dimensions.yml` | Dimensions that are calculated from other dimensions and metrics, such as the state of a permit |
 | `packs/` | Tables added after the original 20 |
 | `snapshots/` | Row counts and checksums used to check a download |
 | `metricflow_v2/` | Compiles the test cases with MetricFlow v2, to track where its results differ |

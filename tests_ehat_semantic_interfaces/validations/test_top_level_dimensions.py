@@ -139,13 +139,17 @@ def test_definition() -> None:
         ("entity: order", "entity: shop", "There is no entity `shop`. Use one of these: `customer`, `order`, `tag`."),
         ("entity: order", "entity: buyer", "`buyer` is a role. Use the entity `customer`"),
         ("type: categorical", "type: time", "It can't have `type: time` yet. Use `type: categorical`."),
-        ("[is_gift, status]", "[]", "List the dimensions that its `expr` uses in `dimensions`."),
+        (
+            "[is_gift, status]",
+            "[]",
+            "List the dimensions that its `expr` uses in `dimensions`, and the metrics in `metrics`.",
+        ),
         ("[is_gift, status]", "[is_gift, status, status]", "`status` is more than once in `dimensions`."),
         ("[is_gift, status]", "[is_gift, state]", "`state` isn't a dimension of `order`."),
         # It belongs to a tag.
         ("[is_gift, status]", "[is_gift, tag_name]", "`tag_name` isn't a dimension of `order`."),
         ("[is_gift, status]", "[is_gift, order__status]", "Write a name without an entity"),
-        ("[is_gift, status]", "[is_gift, order_count]", "`order_count` isn't a dimension of `order`."),
+        ("[is_gift, status]", "[is_gift, order_count]", "`order_count` is a metric and not a dimension of `order`."),
         ("[is_gift, status]", "[is_gift, country]", "defined in the semantic models `orders` and `order_details`"),
         ("[is_gift, status]", "[is_gift, ordered_at]", "`ordered_at` is a time, which can't be an input yet."),
         ("[is_gift, status]", "[is_gift, order_kind]", "`order_kind` is also a top-level dimension"),
@@ -200,7 +204,7 @@ def test_unused_input() -> None:
     "old, new",
     (
         ("  entity: order\n", ""),
-        ("  dimensions: [is_gift, status]\n", ""),
+        ("  expr: \"CASE WHEN is_gift THEN 'gift' ELSE status END\"\n", ""),
         ("  type: categorical\n", "  type: categorical\n  measure: gift_tags\n"),
         # There are no aliases.
         ("[is_gift, status]", "[{name: is_gift, alias: gift}, status]"),

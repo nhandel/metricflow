@@ -5,9 +5,9 @@ from __future__ import annotations
 import logging
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
-from ehat_semantic_interfaces.protocols import Dimension, Entity, Measure, SemanticModel
+from ehat_semantic_interfaces.protocols import Dimension, Entity, Measure, SemanticModel, TopLevelDimension
 from ehat_semantic_interfaces.type_enums import AggregationType, EntityType
 
 logger = logging.getLogger(__name__)
@@ -39,6 +39,21 @@ def find_aggregated_dimensions(semantic_models: Sequence[SemanticModel]) -> Tupl
         for dimension in semantic_model.dimensions
         if (measure := find_measure(semantic_model, dimension.measure)) is not None
         and (entity := find_foreign_entity(semantic_model, dimension.entity)) is not None
+    )
+
+
+def find_entities_without_need_for_model(
+    semantic_models: Sequence[SemanticModel], top_level_dimensions: Sequence[TopLevelDimension]
+) -> FrozenSet[str]:
+    """Return the names of entities with a dimension that only needs a key, e.g. `store` if no semantic model has the stores.
+
+    That's a dimension with a `measure`, or a top-level dimension that only uses metrics.
+    """
+    return frozenset(
+        (
+            *(aggregated_dimension.entity.name for aggregated_dimension in find_aggregated_dimensions(semantic_models)),
+            *(dimension.entity for dimension in top_level_dimensions if len(dimension.dimensions) == 0),
+        )
     )
 
 
