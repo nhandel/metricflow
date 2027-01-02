@@ -17,6 +17,7 @@ if typing.TYPE_CHECKING:
     from ehat.dataflow.nodes.compute_metrics import ComputeMetricsNode
     from ehat.dataflow.nodes.constrain_time import ConstrainTimeRangeNode
     from ehat.dataflow.nodes.filter_elements import SelectorNode
+    from ehat.dataflow.nodes.join_aggregated_dimensions import JoinAggregatedDimensionsNode
     from ehat.dataflow.nodes.join_conversion_events import JoinConversionEventsNode
     from ehat.dataflow.nodes.join_over_time import JoinOverTimeRangeNode
     from ehat.dataflow.nodes.join_to_base import JoinOnEntitiesNode
@@ -127,6 +128,10 @@ class DataflowPlanNodeVisitor(Generic[VisitorOutputT], ABC):
 
     @abstractmethod
     def visit_join_to_custom_granularity_node(self, node: JoinToCustomGranularityNode) -> VisitorOutputT:  # noqa: D102
+        raise NotImplementedError
+
+    @abstractmethod
+    def visit_join_aggregated_dimensions_node(self, node: JoinAggregatedDimensionsNode) -> VisitorOutputT:  # noqa: D102
         raise NotImplementedError
 
     @abstractmethod
@@ -242,6 +247,10 @@ class DataflowPlanNodeVisitorWithDefaultHandler(DataflowPlanNodeVisitor[VisitorO
 
     @override
     def visit_join_to_custom_granularity_node(self, node: JoinToCustomGranularityNode) -> VisitorOutputT:  # noqa: D102
+        return self._default_handler(node)
+
+    @override
+    def visit_join_aggregated_dimensions_node(self, node: JoinAggregatedDimensionsNode) -> VisitorOutputT:  # noqa: D102
         return self._default_handler(node)
 
     @override

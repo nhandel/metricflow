@@ -23,7 +23,6 @@ from ehat_semantics.instances import (
     group_instances_by_type,
 )
 from ehat_semantics.model.semantic_manifest_lookup import SemanticManifestLookup
-from ehat_semantics.model.semantics.exists_dimension_lookup import ExistsDimension
 from ehat_semantics.naming.linkable_spec_name import DUNDER
 from ehat_semantics.specs.column_assoc import ColumnAssociation, ColumnAssociationResolver
 from ehat_semantics.specs.dimension_spec import DimensionSpec
@@ -90,6 +89,7 @@ from ehat.dataflow.nodes.compute_conditional_simple_metrics import (
 from ehat.dataflow.nodes.compute_metrics import ComputeMetricsNode
 from ehat.dataflow.nodes.constrain_time import ConstrainTimeRangeNode
 from ehat.dataflow.nodes.filter_elements import SelectorNode
+from ehat.dataflow.nodes.join_aggregated_dimensions import JoinAggregatedDimensionsNode
 from ehat.dataflow.nodes.join_conversion_events import JoinConversionEventsNode
 from ehat.dataflow.nodes.join_over_time import JoinOverTimeRangeNode
 from ehat.dataflow.nodes.join_to_base import JoinOnEntitiesNode
@@ -106,9 +106,9 @@ from ehat.dataflow.nodes.semi_additive_join import SemiAdditiveJoinNode
 from ehat.dataflow.nodes.where_filter import WhereFilterNode
 from ehat.dataflow.nodes.window_reaggregation_node import WindowReaggregationNode
 from ehat.dataflow.nodes.write_to_data_table import WriteToResultDataTableNode
-from ehat.dataset.convert_semantic_model import SemanticModelToDataSetConverter
+from ehat.dataset.convert_semantic_model import DimensionConversionResult, SemanticModelToDataSetConverter
 from ehat.dataset.dataset_classes import DataSet
-from ehat.dataset.exists_match_sql import ExistsMatchSqlBuilder, create_joined_column
+from ehat.dataset.exists_match_sql import ExistsMatchSqlBuilder
 from ehat.dataset.sql_dataset import AnnotatedSqlDataSet, SqlDataSet
 from ehat.plan_conversion.instance_set_transforms.aggregated_simple_metric_input import (
     CreateAggregatedSimpleMetricInputsTransform,
@@ -917,7 +917,7 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
                 # then the joined data set should have the "user__country" dimension.
                 new_instances: Tuple[MdoInstance, ...] = ()
                 group_by_metric_specs = right_instance_set_filtered.spec_set.group_by_metric_specs
-                exists_dimensions = self._get_exists_dimensions(right_data_set.instance_set)
+                any_dimension_specs = self._get_any_dimension_specs(right_data_set.instance_set)
                 for original_instance in right_instance_set_filtered.linkable_instances:
                     joined_instance = original_instance.with_entity_prefix(
                         join_on_entity, column_association_resolver=self._column_association_resolver
@@ -934,12 +934,14 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
                         ),
                     ):
                         # Build new select column using the old column name as the expr and the new column name as the alias.
-                        select_column = create_joined_column(
-                            right_data_set_alias,
-                            original_instance.associated_column.column_name,
+                        select_column = SqlSelectColumn(
+                            expr=SqlColumnReferenceExpression.from_column_reference(
+                                right_data_set_alias, original_instance.associated_column.column_name
+                            ),
                             column_alias=new_instance.associated_column.column_name,
-                            exists_dimension=exists_dimensions.get(original_instance.spec),
                         )
+                        if original_instance.spec in any_dimension_specs:
+                            select_column = self._fill_any_dimension_without_row(select_column)
                         if original_instance.spec in group_by_metric_specs:
                             (left_entity_column,) = from_data_set.column_associations_for_entity(join_on_entity)
                             select_column = replace(
@@ -965,14 +967,6 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
                 for instance in output_instance_set.as_tuple + right_instance_set_after_join.as_tuple
             }
             output_instance_set = group_instances_by_type(tuple(spec_to_instance.values()))
-
-        # In queries without metrics, the left side can have no row too. e.g. for a customer without an order.
-        if any(join_target.join_type is SqlJoinType.FULL_OUTER for join_target in node.join_targets):
-            for spec, exists_dimension in self._get_exists_dimensions(from_data_set.instance_set).items():
-                column_name = self._column_association_resolver.resolve_spec(spec).column_name
-                select_columns += (
-                    create_joined_column(from_data_set_alias, column_name, column_name, exists_dimension),
-                )
 
         select_columns += create_simple_select_columns_for_instance_sets(
             column_resolver=self._column_association_resolver,
@@ -1000,6 +994,19 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
                 from_source=from_data_set.checked_sql_select_node,
                 from_source_alias=from_data_set_alias,
                 join_descs=tuple(sql_join_descs),
+            ),
+        )
+
+    @staticmethod
+    def _fill_any_dimension_without_row(select_column: SqlSelectColumn) -> SqlSelectColumn:
+        """Use false if an outer join doesn't find a row that a dimension with `agg: any` is for.
+
+        An item without an order isn't from a gift order. This is never NULL for a row, so NULL means that there is none.
+        """
+        return replace(
+            select_column,
+            expr=SqlAggregateFunctionExpression.create(
+                SqlFunction.COALESCE, (select_column.expr, SqlStringExpression.create("FALSE", used_columns=()))
             ),
         )
 
@@ -1695,15 +1702,16 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
             tuple(filter_spec for filter_spec in filter_specs if len(filter_spec.exists_matches) > 0),
         )
 
-    def _get_exists_dimensions(self, instance_set: InstanceSet) -> Mapping[DimensionSpec, ExistsDimension]:
-        """Return the definitions of the dimensions with an `EXISTS` in the `expr`."""
-        lookup = self._semantic_manifest_lookup.exists_dimension_lookup
-        return {
-            instance.spec: exists_dimension
+    def _get_any_dimension_specs(self, instance_set: InstanceSet) -> Sequence[DimensionSpec]:
+        """Return the dimensions that say if there's a row, e.g. `is_gift` with `agg: any`."""
+        lookup = self._semantic_manifest_lookup.aggregated_dimension_lookup
+        return tuple(
+            instance.spec
             for instance in instance_set.dimension_instances
-            for reference in instance.defined_from
-            if (exists_dimension := lookup.get(reference.semantic_model_reference, reference.element_name)) is not None
-        }
+            for element in instance.defined_from
+            if (aggregated_dimension := lookup.find_for_element(element)) is not None
+            and aggregated_dimension.measure.agg is AggregationType.ANY
+        )
 
     @staticmethod
     def _get_exists_matches(filter_specs: Sequence[WhereFilterSpec]) -> Sequence[ExistsMatch]:
@@ -1720,9 +1728,12 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
         return ExistsMatchSqlBuilder(
             column_association_resolver=self._column_association_resolver,
             semantic_manifest_lookup=self._semantic_manifest_lookup,
-            data_set_converter=SemanticModelToDataSetConverter(
-                self._column_association_resolver, self._semantic_manifest_lookup
-            ),
+            data_set_converter=self._create_data_set_converter(),
+        )
+
+    def _create_data_set_converter(self) -> SemanticModelToDataSetConverter:
+        return SemanticModelToDataSetConverter(
+            self._column_association_resolver, self._semantic_manifest_lookup, self._engine_features
         )
 
     def _apply_exists_filters(
@@ -2428,6 +2439,74 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
                 order_bys=parent_data_set.checked_sql_select_node.order_bys,
                 limit=parent_data_set.checked_sql_select_node.limit,
                 distinct=parent_data_set.checked_sql_select_node.distinct,
+            ),
+        )
+
+    def visit_join_aggregated_dimensions_node(self, node: JoinAggregatedDimensionsNode) -> SqlDataSet:
+        """Joins the values to the key in each row.
+
+        e.g. for `order__is_gift` in items:
+
+            SELECT
+              subq_2.item
+              , subq_2.order
+              , CASE WHEN is_gift_src_5.ehat__value_is_gift = 1 THEN TRUE ELSE FALSE END AS order__is_gift
+            FROM (<items>) subq_2
+            LEFT OUTER JOIN (<the value for each order that has tags>) is_gift_src_5
+            ON subq_2.order = is_gift_src_5.ehat__key
+        """
+        parent_data_set = self.get_output_data_set(node.parent_node)
+        parent_alias = self._next_unique_table_alias()
+        reference_to_key_instance = {
+            instance.spec.reference: instance
+            for instance in parent_data_set.instance_set.entity_instances
+            if len(instance.spec.entity_links) == 0
+        }
+        converter = self._create_data_set_converter()
+        join_descs: List[SqlJoinDescription] = []
+        conversion_results: List[DimensionConversionResult] = []
+        for join in node.joins:
+            aggregated_dimension = self._semantic_manifest_lookup.aggregated_dimension_lookup.find_for_element(
+                join.element_reference
+            )
+            assert aggregated_dimension is not None, f"{join} isn't for a dimension with an aggregation"
+            key_instance = reference_to_key_instance[join.entity_reference]
+            join_desc, result = converter.join_aggregated_dimension(
+                aggregated_dimension,
+                key_expr=SqlColumnReferenceExpression.from_column_reference(
+                    parent_alias, key_instance.associated_column.column_name
+                ),
+                # Always with the entity. A plain `latest_status` could be the one of an order or an invoice in the same row.
+                entity_links=(join.entity_reference,),
+            )
+            join_descs.append(join_desc)
+            conversion_results.append(result)
+        parent_select_node = parent_data_set.checked_sql_select_node
+        return SqlDataSet(
+            instance_set=InstanceSet.merge(
+                [
+                    parent_data_set.instance_set,
+                    *(
+                        InstanceSet(
+                            dimension_instances=tuple(result.dimension_instances),
+                            time_dimension_instances=tuple(result.time_dimension_instances),
+                        )
+                        for result in conversion_results
+                    ),
+                ]
+            ),
+            sql_select_node=SqlSelectStatementNode.create(
+                description=node.description,
+                select_columns=(
+                    *(
+                        SqlSelectColumn(column.reference_from(parent_alias), column.column_alias)
+                        for column in parent_select_node.select_columns
+                    ),
+                    *(column for result in conversion_results for column in result.select_columns),
+                ),
+                from_source=parent_select_node,
+                from_source_alias=parent_alias,
+                join_descs=tuple(join_descs),
             ),
         )
 

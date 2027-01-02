@@ -54,7 +54,7 @@ def test_unset_aggregation_time_dimension(simple_semantic_manifest: PydanticSema
 
     with pytest.raises(
         SemanticManifestValidationException,
-        match=("Aggregation time dimension for measure \\w+ is not set!"),
+        match="needs an aggregation time dimension, as it.s used by metric .* Set `agg_time_dimension`",
     ):
         model_validator = SemanticManifestValidator[PydanticSemanticManifest]([AggregationTimeDimensionRule()])
         model_validator.checked_validations(model)

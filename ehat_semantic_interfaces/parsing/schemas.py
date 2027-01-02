@@ -30,6 +30,9 @@ aggregation_type_values = [
     "COUNT",
     "PERCENTILE",
     "MEDIAN",
+    "ANY",
+    "MIN_BY",
+    "MAX_BY",
 ]
 aggregation_type_values += [x.lower() for x in aggregation_type_values]
 
@@ -285,6 +288,7 @@ aggregation_type_params_schema = {
         "percentile": {"type": "number"},
         "use_discrete_percentile": {"type": "boolean"},
         "use_approximate_percentile": {"type": "boolean"},
+        "order_by": {"type": "string"},
     },
     "additionalProperties": False,
 }
@@ -313,6 +317,7 @@ measure_schema = {
         },
         "expr": {"type": ["string", "integer", "boolean"]},
         "agg_params": {"$ref": "aggregation_type_params_schema"},
+        "where": {"type": "string"},
         "create_metric": {"type": "boolean"},
         "create_metric_display_name": {"type": "string"},
         "non_additive_dimension": {
@@ -348,6 +353,8 @@ dimension_schema = {
         "datatype": {"enum": data_type_values},
         "is_partition": {"type": "boolean"},
         "expr": {"type": ["string", "boolean"]},
+        "measure": {"type": "string"},
+        "entity": {"type": "string"},
         "type_params": {"$ref": "dimension_type_params_schema"},
         "label": {"type": "string"},
         "config": {"$ref": "dimension_config_schema"},

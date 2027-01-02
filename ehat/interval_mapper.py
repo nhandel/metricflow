@@ -22,6 +22,7 @@ from ehat.dataflow.dataflow_plan import DataflowPlan, DataflowPlanNode
 from ehat.dataflow.dataflow_plan_visitor import DataflowPlanNodeVisitorWithDefaultHandler
 from ehat.dataflow.nodes.aggregate_simple_metric_inputs import AggregateSimpleMetricInputsNode
 from ehat.dataflow.nodes.compute_metrics import ComputeMetricsNode
+from ehat.dataflow.nodes.join_aggregated_dimensions import JoinAggregatedDimensionsNode
 from ehat.dataflow.nodes.join_conversion_events import JoinConversionEventsNode
 from ehat.dataflow.nodes.join_over_time import JoinOverTimeRangeNode
 from ehat.dataflow.nodes.join_to_base import JoinOnEntitiesNode
@@ -181,9 +182,9 @@ class AffectedBucketMapper:
     ) -> Mapping[str, Set[str]]:
         """Map the names of each fact table to the columns whose dates the metrics are aggregated by.
 
-        A table that's also joined as a dimension, or read for an `EXISTS` or `EACH`, is left out. Its rows can affect any
-        date of the output. e.g. a tag that's added today to an order from January changes the revenue of gift orders in
-        January.
+        A table that's also joined as a dimension, or read to calculate one from many rows, or read for an `EXISTS` or `EACH`,
+        is left out. Its rows can affect any date of the output. e.g. a tag that's added today to an order from January changes
+        the revenue of gift orders in January.
         """
         joined_names = {
             name for node in _iter_nodes(self._sink_node) for name in node.accept(_JoinedModelNameVisitor())
@@ -281,6 +282,10 @@ class _JoinedModelNameVisitor(DataflowPlanNodeVisitorWithDefaultHandler[frozense
     def visit_join_on_entities_node(self, node: JoinOnEntitiesNode) -> frozenset[str]:
         collector = _ModelNameCollector(include_joined=True)
         return frozenset(name for target in node.join_targets for name in target.join_node.accept(collector))
+
+    @override
+    def visit_join_aggregated_dimensions_node(self, node: JoinAggregatedDimensionsNode) -> frozenset[str]:
+        return frozenset(reference.semantic_model_name for reference in node.read_models)
 
 
 class _FullRebuildReasonVisitor(DataflowPlanNodeVisitorWithDefaultHandler[Optional[str]]):

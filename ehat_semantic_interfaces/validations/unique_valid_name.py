@@ -315,6 +315,9 @@ class PrimaryEntityDimensionPairs(SemanticManifestValidationRule[SemanticManifes
             safe = True
 
         for dimension in semantic_model.dimensions:
+            # It has the name of another entity in queries, see `AggregatedDimensionRule`.
+            if dimension.measure is not None:
+                continue
             if safe or known_pairings[primary_entity].get(dimension.name) is None:
                 known_pairings[primary_entity][dimension.name] = semantic_model.name
             else:

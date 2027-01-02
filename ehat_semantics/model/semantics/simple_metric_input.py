@@ -84,6 +84,8 @@ class SimpleMetricInput:
     fill_nulls_with: Optional[int]
     # This is the filter in the definition of the simple metric.
     filter: WhereFilterIntersection
+    # The `where` of the measure, which isn't available for metrics yet.
+    where: Optional[str]
 
     @cached_property
     def metric_reference(self) -> MetricReference:  # noqa: D102

@@ -76,6 +76,7 @@ from ehat_semantic_interfaces.implementations.project_configuration import Pydan
 from ehat_semantic_interfaces.implementations.semantic_manifest import PydanticSemanticManifest
 from ehat_semantic_interfaces.naming.keywords import METRIC_TIME_ELEMENT_NAME
 from ehat_semantic_interfaces.protocols import SavedQuery
+from ehat_semantic_interfaces.references import SemanticModelElementReference
 from ehat_semantic_interfaces.transformations.semantic_manifest_transformer import PydanticSemanticManifestTransformer
 from ehat_semantic_interfaces.type_enums import AggregationType, DimensionType, MetricType, TimeGranularity
 from ehat_semantic_interfaces.validations.semantic_manifest_validator import SemanticManifestValidator
@@ -148,6 +149,26 @@ class _Planner:
             return self._plan_builder().build_plan(query_spec, optimizations=optimizations)
         return self._plan_builder().build_plan_for_distinct_values(query_spec, optimizations=optimizations)
 
+    @literal_free_errors
+    def check_query_without_metrics(self, query_spec: EhatQuerySpec, sql_engine: SqlEngine) -> None:
+        """Raise an error for a query that only works with a metric.
+
+        That's for dimensions with a `measure`. e.g. for `order__is_gift`, there has to be a table with the orders to list.
+        The query parser doesn't check this. For other queries, this does nothing.
+        """
+        if query_spec.metric_specs:
+            return
+        filter_specs = (
+            resolution.resolved_spec.spec
+            for resolution in query_spec.filter_spec_resolution_lookup.spec_resolutions
+            if resolution.resolved_spec is not None
+        )
+        if any(
+            self.lookup.aggregated_dimension_lookup.find_for_spec(spec) is not None
+            for spec in (*query_spec.linkable_specs.as_tuple, *filter_specs)
+        ):
+            self.build_plan(query_spec, sql_engine)
+
     def bucket_mapper(self, query_spec: EhatQuerySpec) -> AffectedBucketMapper:
         """The mapper needs the filters and joins that the optimizers can merge."""
         return AffectedBucketMapper(
@@ -157,35 +178,13 @@ class _Planner:
     def collection_models(self, query_spec: EhatQuerySpec) -> Set[str]:
         """Return the names of the models that are read to find the rows of an `EXISTS` or `EACH`.
 
-        Dimensions are looked up by name in all models, so this can have a model too many if two models have a dimension with
-        the same name.
+        Models for dimensions with a `measure` are only included if such a row has them. Otherwise, they're in the plan.
         """
-        filter_lookup = query_spec.filter_spec_resolution_lookup
         matches = (
-            *(resolution.match for resolution in filter_lookup.exists_resolutions),
+            *(resolution.match for resolution in query_spec.filter_spec_resolution_lookup.exists_resolutions),
             *(each.rows for each in query_spec.each_group_bys),
         )
-        dimension_names = {
-            *(spec.element_name for spec in query_spec.dimension_specs),
-            *(
-                resolution.resolved_spec.element_name
-                for resolution in filter_lookup.spec_resolutions
-                if resolution.resolved_spec is not None
-            ),
-            *(field.element_name for match in matches for field in match.fields),
-        }
-        return {
-            reference.semantic_model_name
-            for references in (
-                *(match.model_references for match in matches),
-                *(
-                    self.lookup.exists_dimension_lookup.get_read_models(model.reference, name)
-                    for model in self.manifest.semantic_models
-                    for name in dimension_names
-                ),
-            )
-            for reference in references
-        }
+        return {reference.semantic_model_name for match in matches for reference in match.model_references}
 
 
 _LIVE_ONLY_REASON = "live_only_grouping"
@@ -284,12 +283,17 @@ class EhatCompiler:
             if entity.role:
                 entity_to_roles.setdefault(entity.name, set()).add(entity.role)
 
+        aggregated_dimension_lookup = self._planner.lookup.aggregated_dimension_lookup
         dimension_names: set[str] = set()
         time_dimension_to_grain = {METRIC_TIME_ELEMENT_NAME: TimeGranularity.DAY.value}
         for model in models:
-            links = {link.element_name for link in SemanticModelHelper.entity_links_for_local_elements(model)}
-            links.update(role for link in tuple(links) for role in entity_to_roles.get(link, ()))
+            model_links = {link.element_name for link in SemanticModelHelper.entity_links_for_local_elements(model)}
             for dimension in model.dimensions:
+                if dimension.measure is None:
+                    links = model_links.union(*(entity_to_roles.get(link, ()) for link in model_links))
+                else:
+                    element = SemanticModelElementReference(model.name, dimension.name)
+                    links = {link.element_name for link in aggregated_dimension_lookup.get_query_entities(element)}
                 for name in (f"{link}__{dimension.name}" for link in links):
                     if dimension.type_params is None:
                         dimension_names.add(name)
@@ -334,6 +338,7 @@ class EhatCompiler:
                 order_by=params.order_by or (),
                 limit=params.limit,
             ).query_spec
+            self._planner.check_query_without_metrics(spec, self._sql_engine)
         except EhatQueryError as error:
             return replace(unresolved, unsupported_reason=error.message)
 
@@ -496,6 +501,7 @@ class EhatCompiler:
         for name in candidate_dims:
             try:
                 query_spec = self._planner.query_parser.parse(metrics, (name,)).query_spec
+                self._planner.check_query_without_metrics(query_spec, self._sql_engine)
             except EhatQueryError as error:
                 if error.code == "INVALID_MANIFEST":
                     raise
@@ -629,7 +635,7 @@ class EhatCompiler:
             time_columns.setdefault(SqlTable.from_node_relation(model.node_relation).sql, set()).update(
                 dimension.expr or dimension.name
                 for dimension in model.dimensions
-                if dimension.type is DimensionType.TIME
+                if dimension.type is DimensionType.TIME and dimension.measure is None
             )
         fact_relations = {
             SqlTable.from_node_relation(model.node_relation).sql for model in (mapper.fact_models if mapper else ())

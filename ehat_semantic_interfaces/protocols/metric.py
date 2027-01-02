@@ -270,6 +270,12 @@ class MetricAggregationParams(Protocol):
     def non_additive_dimension(self) -> Optional[NonAdditiveDimensionParameters]:  # noqa: D102
         pass
 
+    @property
+    @abstractmethod
+    def where(self) -> Optional[str]:
+        """The `where` of the measure that the metric uses. This isn't available for metrics yet, so it's an error."""
+        pass
+
 
 class MetricTypeParams(Protocol):
     """Type params add additional context to certain metric types (the context depends on the metric type)."""

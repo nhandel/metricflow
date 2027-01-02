@@ -431,6 +431,11 @@ class SemanticModelValidationHelpers:
     @staticmethod
     def time_dimension_in_model(time_dimension_name: str, semantic_model: SemanticModel) -> bool:  # noqa: D102
         for dimension in semantic_model.dimensions:
-            if dimension.type == DimensionType.TIME and dimension.name == time_dimension_name:
+            if (
+                dimension.type == DimensionType.TIME
+                and dimension.name == time_dimension_name
+                # Not a date of the row, e.g. the date of a customer's first order.
+                and dimension.measure is None
+            ):
                 return True
         return False

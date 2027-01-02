@@ -18,8 +18,7 @@ from ehat_semantic_interfaces.call_parameter_sets import (
     ExistsCallParameterSet,
     InvalidExistsException,
 )
-from ehat_semantic_interfaces.protocols import SemanticModel
-from ehat_semantic_interfaces.references import EntityReference, SemanticModelElementReference
+from ehat_semantic_interfaces.references import EntityReference
 
 logger = logging.getLogger(__name__)
 
@@ -37,26 +36,6 @@ class ExistsResolver:
         """Resolve the call, given the group-by item of the entity that it starts with."""
         collection = self._find_collection("EXISTS", call, self._collection_lookup.get_collections(entity))
         return self._create_match(call.text, "EXISTS", call, self._create_row_entity(entity), collection)
-
-    def resolve_in_model(self, call: ExistsCallParameterSet, semantic_model: SemanticModel) -> ExistsMatch:
-        """Resolve the call for the rows of a semantic model, which only have the entities in the definition."""
-        entity_names = tuple(entity.reference.element_name for entity in semantic_model.entities)
-        entity_reference = call.entity.entity_reference
-        if len(call.entity.entity_path) > 0 or entity_reference.element_name not in entity_names:
-            raise InvalidExistsException(
-                f"EXISTS({call.path}) has to start with an entity of semantic model `{semantic_model.name}`: "
-                f"{', '.join(f'`{entity_name}`' for entity_name in entity_names)}."
-            )
-        collections = self._collection_lookup.get_collections_in_models(
-            (SemanticModelElementReference.create_from_references(semantic_model.reference, entity_reference),)
-        )
-        return self._create_match(
-            call.text,
-            "EXISTS",
-            call,
-            EntitySpec.create_from_reference(entity_reference),
-            self._find_collection("EXISTS", call, collections),
-        )
 
     def resolve_each(self, call: EachCallParameterSet, column_name: str, entity: AnnotatedSpec) -> EachGroupBy:
         """Resolve the call, given the column for it and the group-by item of the entity that it starts with."""

@@ -329,7 +329,9 @@ class ClickHouseSqlExpressionRenderer(DefaultSqlExpressionRenderer):
 
         Reference: https://clickhouse.com/docs/en/sql-reference/aggregate-functions/reference/quantile
         """
-        arg_rendered = self.render_sql_expr(node.order_by_arg)
+        # There's always a cast below.
+        cast_expr = node.order_by_arg.as_cast_to_double_expression
+        arg_rendered = self.render_sql_expr(cast_expr.arg if cast_expr else node.order_by_arg)
         params = arg_rendered.bind_parameter_set
         percentile = node.percentile_args.percentile
 

@@ -28,6 +28,13 @@ def create_aggregation_expression(
     simple_metric_input: SimpleMetricInput, argument: SqlExpressionNode
 ) -> SqlFunctionExpression:
     """Return the expression that aggregates the argument as the simple metric says, e.g. `SUM(argument)`."""
+    if simple_metric_input.where is not None:
+        raise InvalidManifestException(
+            LazyFormat(
+                "Metrics can't have a `where`, which should have been an error in the validation.",
+                simple_metric_name=simple_metric_input.name,
+            )
+        )
     aggregation_type = simple_metric_input.agg
     if aggregation_type is not AggregationType.PERCENTILE:
         return SqlFunctionExpression.build_expression_for_non_percentile_aggregation(

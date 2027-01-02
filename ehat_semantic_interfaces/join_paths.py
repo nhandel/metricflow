@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple
 
+from ehat_semantic_interfaces.aggregated_dimensions import find_aggregated_dimensions
 from ehat_semantic_interfaces.entity_joins import MAX_JOIN_HOPS, is_valid_entity_join
 from ehat_semantic_interfaces.protocols.entity import Entity
 from ehat_semantic_interfaces.protocols.semantic_model import SemanticModel
@@ -71,6 +72,11 @@ class JoinPathLookup:
             for left_model in semantic_models
             for left_entity in left_model.entities
         }
+        # Each of them is the name of an entity and of a dimension. These can be used without a semantic model for the entity.
+        self._aggregated_dimension_names = frozenset(
+            (aggregated_dimension.entity.name, aggregated_dimension.dimension.name)
+            for aggregated_dimension in find_aggregated_dimensions(semantic_models)
+        )
         # The results are for a few hundred places at most, and they're the same for each query.
         self.find_steps = lru_cache(maxsize=None)(self._find_steps)
 
@@ -97,7 +103,10 @@ class JoinPathLookup:
             if entity.reference.element_name == entity_name:
                 joined_entity_names.add(entity.name)
                 model_names.update(self._joined_model_names[(model.name, entity_name)])
-        if not model_names:
+        has_aggregated_dimension = any(
+            entity_name in joined_entity_names for entity_name, _ in self._aggregated_dimension_names
+        )
+        if not model_names and not has_aggregated_dimension:
             return None
         # A name is only a role of one entity, which is checked by another validation rule.
         return JoinPlace(model_names=tuple(sorted(model_names)), joined_entity_name=min(joined_entity_names))
@@ -223,7 +232,11 @@ class JoinPathLookup:
         return self.has_entity(place, full_name[-1]) or self._has_dimension(place, full_name[-1])
 
     def _has_dimension(self, place: JoinPlace, element_name: str) -> bool:
-        return any(dimension.name == element_name for model in self.get_models(place) for dimension in model.dimensions)
+        return (place.joined_entity_name, element_name) in self._aggregated_dimension_names or any(
+            dimension.name == element_name and dimension.measure is None
+            for model in self.get_models(place)
+            for dimension in model.dimensions
+        )
 
     def find_full_name(
         self, model_name: str, entity_names: Sequence[str], element_name: str, default_paths: Mapping[str, str]

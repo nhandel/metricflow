@@ -1,0 +1,80 @@
+"""Helpers for dimensions with a `measure`, which are calculated from many rows."""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from typing import Optional, Sequence, Tuple
+
+from ehat_semantic_interfaces.protocols import Dimension, Entity, Measure, SemanticModel
+from ehat_semantic_interfaces.type_enums import EntityType
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class AggregatedDimension:
+    """A dimension with a `measure`, e.g. `is_gift` for each `order`, which is calculated from the tags.
+
+    It belongs to the entity and not to a semantic model, so it can be used in every table that has the key of an order.
+    """
+
+    # The foreign entity in `semantic_model`. In queries, every entity with the same `name` has the dimension, whatever its role.
+    entity: Entity
+    # Has the rows that the value is calculated from.
+    semantic_model: SemanticModel
+    dimension: Dimension
+    measure: Measure
+
+
+def find_aggregated_dimensions(semantic_models: Sequence[SemanticModel]) -> Tuple[AggregatedDimension, ...]:
+    """Return all dimensions with a `measure`. If that or the `entity` isn't valid, they're left out.
+
+    See `AggregatedDimensionRule`.
+    """
+    return tuple(
+        AggregatedDimension(entity=entity, semantic_model=semantic_model, dimension=dimension, measure=measure)
+        for semantic_model in semantic_models
+        for dimension in semantic_model.dimensions
+        if (measure := find_measure(semantic_model, dimension.measure)) is not None
+        and (entity := find_foreign_entity(semantic_model, dimension.entity)) is not None
+    )
+
+
+def find_measure(semantic_model: SemanticModel, measure_name: Optional[str]) -> Optional[Measure]:
+    """Return the measure of the semantic model with this name. As in other names, the case doesn't matter."""
+    for measure in semantic_model.measures:
+        # The validation also runs before `LowerCaseNamesRule`.
+        if measure_name is not None and measure.name == measure_name.lower():
+            return measure
+    return None
+
+
+def find_foreign_entity(semantic_model: SemanticModel, entity_name: Optional[str]) -> Optional[Entity]:
+    """Return the foreign entity with this name in queries, which is the role if it has one."""
+    for entity in semantic_model.entities:
+        if (
+            entity_name is not None
+            and entity.type is EntityType.FOREIGN
+            and entity.reference.element_name == entity_name.lower()
+        ):
+            return entity
+    return None
+
+
+def find_row_key(semantic_model: SemanticModel) -> Optional[Entity]:
+    """Return an entity that is different for each row, or None if the semantic model doesn't have one."""
+    for entity_type in (EntityType.PRIMARY, EntityType.UNIQUE):
+        for entity in semantic_model.entities:
+            if entity.type is entity_type:
+                return entity
+    return None
+
+
+def find_reason_for_many_versions(semantic_model: SemanticModel) -> Optional[str]:
+    """Say why the rows that belong to an entity depend on a date or a partition, and not only on the entity."""
+    if semantic_model.has_validity_dimensions:
+        return "has rows that are only valid for a period"
+    if any(dimension.is_partition for dimension in semantic_model.dimensions):
+        return "has partitions"
+    return None

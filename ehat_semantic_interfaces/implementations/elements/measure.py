@@ -34,6 +34,7 @@ class PydanticMeasureAggregationParameters(HashableBaseModel):
     percentile: Optional[float] = None
     use_discrete_percentile: bool = False
     use_approximate_percentile: bool = False
+    order_by: Optional[str] = None
 
 
 class PydanticMeasure(HashableBaseModel, ModelWithMetadataParsing):
@@ -45,6 +46,7 @@ class PydanticMeasure(HashableBaseModel, ModelWithMetadataParsing):
     create_metric: Optional[bool]
     expr: Optional[str] = None
     agg_params: Optional[PydanticMeasureAggregationParameters]
+    where: Optional[str] = None
     metadata: Optional[PydanticMetadata]
     non_additive_dimension: Optional[PydanticNonAdditiveDimensionParameters] = None
     agg_time_dimension: Optional[str] = None

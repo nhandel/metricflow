@@ -14,7 +14,11 @@ from ehat_semantic_interfaces.implementations.metric import (
 from ehat_semantic_interfaces.implementations.semantic_manifest import (
     PydanticSemanticManifest,
 )
+from ehat_semantic_interfaces.transformations.convert_count import ConvertCountToSumRule
 from ehat_semantic_interfaces.type_enums import MetricType
+from ehat_semantic_interfaces.validations.shared_measure_and_metric_helpers import (
+    SharedMeasureAndMetricHelpers,
+)
 
 
 class MeasureFeaturesToMetricNameMapper:
@@ -119,8 +123,17 @@ class MeasureFeaturesToMetricNameMapper:
         This will update the metric in place rather than returning a new one.
         """
         assert metric.type is MetricType.SIMPLE, f"Attempted to set measure features on a non-simple metric: {metric}"
+        # Measures that a dimension uses can still be a count.
+        measure = ConvertCountToSumRule.convert_measure(measure)
+        aggregation_params = PydanticMetric.build_metric_aggregation_params(
+            measure=measure,
+            semantic_model_name=semantic_model_name,
+        )
         if metric.type_params.metric_aggregation_params is not None:
-            # these values have already been set.
+            # these values have already been set. But if metrics can't use the measure, creating the SQL has to fail, and not
+            # return a number without e.g. its `where`.
+            if any(SharedMeasureAndMetricHelpers.find_problems_for_metrics(measure.agg, measure.where)):
+                metric.type_params.metric_aggregation_params = aggregation_params
             return
 
         # We only set these if they are passed in explicitly so we can avoid overriding defaults.
@@ -129,10 +142,7 @@ class MeasureFeaturesToMetricNameMapper:
         if join_to_timespine:
             metric.type_params.join_to_timespine = join_to_timespine
 
-        metric.type_params.metric_aggregation_params = PydanticMetric.build_metric_aggregation_params(
-            measure=measure,
-            semantic_model_name=semantic_model_name,
-        )
+        metric.type_params.metric_aggregation_params = aggregation_params
         # Measures without an expr fall back to using the measure name as the column name,
         # so we need to enable mimicking that behavior here.
         if metric.type_params.expr is None:

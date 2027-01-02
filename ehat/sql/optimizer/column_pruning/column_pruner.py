@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
 
-from ehat_semantics.sql.sql_exprs import SqlExpressionTreeLineage
 from ehat_semantics.toolkit.ehat_logging.lazy_formattable import LazyFormat
 from typing_extensions import override
 
@@ -15,9 +13,8 @@ from ehat.sql.sql_cte_node import SqlCteAliasMapping, SqlCteNode
 from ehat.sql.sql_plan import (
     SqlPlanNode,
     SqlPlanNodeVisitor,
-    SqlSelectColumn,
 )
-from ehat.sql.sql_select_node import SqlJoinDescription, SqlSelectStatementNode
+from ehat.sql.sql_select_node import SqlSelectStatementNode
 from ehat.sql.sql_select_text_node import SqlSelectTextNode
 from ehat.sql.sql_table_node import SqlTableNode
 
@@ -91,34 +88,13 @@ class SqlColumnPrunerVisitor(SqlPlanNodeVisitor[SqlPlanNode]):
                 cte_source.with_new_select(cte_source.select_statement.accept(self)) for cte_source in node.cte_sources
             ),
             join_descs=tuple(
-                join_desc.with_right_source(join_desc.right_source.accept(self))
-                for join_desc in node.join_descs
-                if self._is_join_needed(join_desc, node, retained_select_columns)
+                join_desc.with_right_source(join_desc.right_source.accept(self)) for join_desc in node.join_descs
             ),
             group_bys=node.group_bys,
             order_bys=node.order_bys,
             where=node.where,
             limit=node.limit,
             distinct=node.distinct,
-        )
-
-    @staticmethod
-    def _is_join_needed(
-        join_desc: SqlJoinDescription, node: SqlSelectStatementNode, select_columns: Sequence[SqlSelectColumn]
-    ) -> bool:
-        column_name = join_desc.only_for_column
-        if column_name is None:
-            return True
-        lineage = SqlExpressionTreeLineage.merge_iterable(
-            (
-                *(column.expr.lineage for column in (*select_columns, *node.group_bys)),
-                *(order_by.expr.lineage for order_by in node.order_bys),
-                *((node.where.lineage,) if node.where is not None else ()),
-            )
-        )
-        # The text of an expression doesn't say which columns it uses, but it has to include the name.
-        return any(column_name in string_expr.sql_expr for string_expr in lineage.string_exprs) or any(
-            column_name == reference.col_ref.column_name for reference in lineage.column_reference_exprs
         )
 
     def visit_table_node(self, node: SqlTableNode) -> SqlPlanNode:

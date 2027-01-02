@@ -21,6 +21,7 @@ from ehat.dataflow.nodes.compute_conditional_simple_metrics import ComputeCondit
 from ehat.dataflow.nodes.compute_metrics import ComputeMetricsNode
 from ehat.dataflow.nodes.constrain_time import ConstrainTimeRangeNode
 from ehat.dataflow.nodes.filter_elements import SelectorNode
+from ehat.dataflow.nodes.join_aggregated_dimensions import JoinAggregatedDimensionsNode
 from ehat.dataflow.nodes.join_conversion_events import JoinConversionEventsNode
 from ehat.dataflow.nodes.join_over_time import JoinOverTimeRangeNode
 from ehat.dataflow.nodes.join_to_base import JoinOnEntitiesNode
@@ -306,6 +307,14 @@ class DataflowNodeToSqlCteVisitor(DataflowNodeToSqlSubqueryVisitor):
         return self._default_handler(
             node=node,
             node_to_select_subquery_function=super().visit_join_to_custom_granularity_node,
+            use_column_orderer=False,
+        )
+
+    @override
+    def visit_join_aggregated_dimensions_node(self, node: JoinAggregatedDimensionsNode) -> SqlDataSet:
+        return self._default_handler(
+            node=node,
+            node_to_select_subquery_function=super().visit_join_aggregated_dimensions_node,
             use_column_orderer=False,
         )
 

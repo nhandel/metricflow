@@ -187,6 +187,7 @@ class NodeEvaluatorForLinkableInstances:
         nodes_available_for_joins: Sequence[DataflowPlanNode],
         node_data_set_resolver: DataflowNodeToSqlSubqueryVisitor,
         time_spine_metric_time_nodes: Sequence[MetricTimeDimensionTransformNode],
+        aggregated_dimension_specs: Sequence[LinkableInstanceSpec] = (),
     ) -> None:
         """Initializer.
 
@@ -197,6 +198,7 @@ class NodeEvaluatorForLinkableInstances:
             node_data_set_resolver: Figures out what data set is output by a node.
             time_spine_node: If nodes_available_for_joins contains a time spine node, it should be identical to this
             one as there is logic to check for equality.
+            aggregated_dimension_specs: The needed dimensions that have a `measure`.
         """
         self._semantic_model_lookup = semantic_model_lookup
         self._nodes_available_for_joins = nodes_available_for_joins
@@ -204,6 +206,7 @@ class NodeEvaluatorForLinkableInstances:
         self._partition_resolver = PartitionJoinResolver(self._semantic_model_lookup)
         self._join_evaluator = SemanticModelJoinEvaluator(self._semantic_model_lookup)
         self._time_spine_metric_time_nodes = time_spine_metric_time_nodes
+        self._aggregated_dimension_specs = frozenset(aggregated_dimension_specs)
 
     def _get_joined_entity(self, entity_instance: EntityInstance) -> EntityReference:
         """Return the entity to look for in another node when joining on the given one."""
@@ -367,6 +370,9 @@ class NodeEvaluatorForLinkableInstances:
                         and needed_linkable_spec.without_first_entity_link not in specs_from_other_models
                         # A role is never used for elements of the same row, so it's from the joined table.
                         and not self._has_role(right_model_reference, needed_linkable_spec.entity_links[1])
+                        # It can be calculated from the same table, e.g. `order__customer__first_order_at` from orders. The name
+                        # has only one definition.
+                        and needed_linkable_spec not in self._aggregated_dimension_specs
                     ):
                         continue
 

@@ -77,6 +77,11 @@ def _counts_distinct(node: SqlSelectStatementNode) -> bool:
     )
 
 
+def _percentile_values(node: SqlSelectStatementNode) -> Sequence[SqlExpressionNode]:
+    """Return what the percentiles are calculated from, e.g. `amount` for the median of `amount`."""
+    return tuple(x.order_by_arg for column in node.select_columns for x in (column.expr.as_percentile_expression,) if x)
+
+
 def _have_same_groups(left: SqlSelectStatementNode, right: SqlSelectStatementNode) -> bool:
     """Whether both aggregate the same rows in the same way, so that they only differ in the columns that they return."""
     for node in (left, right):
@@ -109,12 +114,14 @@ def _have_same_groups(left: SqlSelectStatementNode, right: SqlSelectStatementNod
 class _SharedStepVisitor(SqlPlanNodeVisitor[SqlPlanNode]):
     """Goes through the CTEs in order, and replaces a CTE with an earlier one if that has or can have its columns."""
 
-    def __init__(self, selects: Sequence[SqlSelectStatementNode]) -> None:
+    def __init__(self, selects: Sequence[SqlSelectStatementNode], can_mix_percentile_values: bool) -> None:
         """Initializer.
 
         Args:
             selects: All SELECTs in the query.
+            can_mix_percentile_values: See `SqlEngineFeatures`.
         """
+        self._can_mix_percentile_values = can_mix_percentile_values
         # The names without a table in the SELECTs that read a CTE.
         self._cte_alias_to_fixed_names: defaultdict[str, set[str]] = defaultdict(set)
         for node in selects:
@@ -205,6 +212,10 @@ class _SharedStepVisitor(SqlPlanNodeVisitor[SqlPlanNode]):
             # DuckDB reads the rows twice for COUNT(DISTINCT) and another aggregate, so it's slower to add one.
             if len(columns) > len(other_select.select_columns) and (
                 _counts_distinct(other_select) != _counts_distinct(node)
+            ):
+                continue
+            if not self._can_mix_percentile_values and any(
+                not _match(x, y) for x in _percentile_values(other_select) for y in _percentile_values(node)
             ):
                 continue
             self._cte_alias_to_select[other_cte_alias] = dataclasses.replace(
@@ -310,12 +321,14 @@ class SqlSharedStepOptimizer(SqlPlanOptimizer):
     WITH trips_by_day AS (SELECT day, SUM(trips) AS trips, AVG(fare) AS fare FROM rides GROUP BY day)
     """
 
-    def __init__(self, next_optimizers: tuple[SqlPlanOptimizer, ...]) -> None:
+    def __init__(self, next_optimizers: tuple[SqlPlanOptimizer, ...], can_mix_percentile_values: bool = True) -> None:
         """Initializer.
 
         Args:
             next_optimizers: Applied to the result if there were steps to share.
+            can_mix_percentile_values: See `SqlEngineFeatures`.
         """
+        self._can_mix_percentile_values = can_mix_percentile_values
         self._next_optimizers = next_optimizers
 
     @override
@@ -323,7 +336,7 @@ class SqlSharedStepOptimizer(SqlPlanOptimizer):
         selects = tuple(selects_in_query(node))
         if any(select.cte_sources for select in selects[1:]):
             return node
-        visitor = _SharedStepVisitor(selects)
+        visitor = _SharedStepVisitor(selects, self._can_mix_percentile_values)
         new_node = node.accept(visitor)
         if not visitor.found_shared_step:
             return node

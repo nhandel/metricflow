@@ -69,6 +69,9 @@ class SemanticGraphGroupByItemSetResolver(GroupByItemSetResolver):
         self._manifest_object_lookup = manifest_object_lookup
         self._simple_resolver = SimpleTrieResolver(semantic_graph, path_finder)
         self._simple_resolver_limit_one_model = SimpleTrieResolver(semantic_graph, path_finder, max_path_model_count=1)
+        self._simple_resolver_for_distinct_values = SimpleTrieResolver(
+            semantic_graph, path_finder, max_path_model_count=1, always_allow_aggregated_rows=True
+        )
         self._group_by_metric_resolver = GroupByMetricTrieResolver(semantic_graph, path_finder)
         self._local_model_nodes = self._semantic_graph.nodes_with_labels(LocalModelLabel.get_instance())
         self._metric_time_node_set = FrozenOrderedSet(
@@ -105,7 +108,7 @@ class SemanticGraphGroupByItemSetResolver(GroupByItemSetResolver):
         tries_to_union: list[DunderNameTrie] = []
         for local_model_node in self._local_model_nodes:
             source_nodes = FrozenOrderedSet((local_model_node,))
-            local_model_trie = self._simple_resolver_limit_one_model.resolve_trie(
+            local_model_trie = self._simple_resolver_for_distinct_values.resolve_trie(
                 source_nodes, set_filter
             ).dunder_name_trie
             group_by_metric_trie = self._group_by_metric_resolver.resolve_trie(

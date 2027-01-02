@@ -17,6 +17,7 @@ from ehat_semantics.sql.sql_exprs import (
     SqlArithmeticExpression,
     SqlBetweenExpression,
     SqlCaseExpression,
+    SqlCastToDoubleExpression,
     SqlCastToTimestampExpression,
     SqlColumnAliasReferenceExpression,
     SqlColumnReferenceExpression,
@@ -406,6 +407,13 @@ class DefaultSqlExpressionRenderer(SqlExpressionRenderer):
         arg_rendered = self.render_sql_expr(node.arg)
         return SqlExpressionRenderResult(
             sql=f"CAST({arg_rendered.sql} AS {self.timestamp_data_type})",
+            bind_parameter_set=arg_rendered.bind_parameter_set,
+        )
+
+    def visit_cast_to_double_expr(self, node: SqlCastToDoubleExpression) -> SqlExpressionRenderResult:  # noqa: D102
+        arg_rendered = self.render_sql_expr(node.arg)
+        return SqlExpressionRenderResult(
+            sql=f"CAST({arg_rendered.sql} AS {self.double_data_type})",
             bind_parameter_set=arg_rendered.bind_parameter_set,
         )
 

@@ -11,6 +11,7 @@ from typing import Optional
 from ehat_semantics.errors.error_classes import (
     InformativeUserError,
     InvalidQuerySyntax,
+    MissingMetricError,
     RenderSqlTemplateException,
     SemanticManifestConfigurationError,
     UnsupportedEngineFeatureError,
@@ -82,6 +83,8 @@ def _error_for_exception(exception: Exception) -> EhatQueryError:
             return EhatQueryError("INVALID_FILTER_SYNTAX")
         case SemanticManifestConfigurationError():
             return EhatQueryError("INVALID_MANIFEST")
+        case MissingMetricError():
+            return EhatQueryError("MISSING_METRIC", exception.dimension_name)
         case _:
             return EhatQueryError("INVALID_QUERY")
 

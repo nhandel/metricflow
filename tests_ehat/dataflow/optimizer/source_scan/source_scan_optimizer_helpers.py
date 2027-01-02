@@ -21,6 +21,7 @@ from ehat.dataflow.nodes.compute_conditional_simple_metrics import ComputeCondit
 from ehat.dataflow.nodes.compute_metrics import ComputeMetricsNode
 from ehat.dataflow.nodes.constrain_time import ConstrainTimeRangeNode
 from ehat.dataflow.nodes.filter_elements import SelectorNode
+from ehat.dataflow.nodes.join_aggregated_dimensions import JoinAggregatedDimensionsNode
 from ehat.dataflow.nodes.join_conversion_events import JoinConversionEventsNode
 from ehat.dataflow.nodes.join_over_time import JoinOverTimeRangeNode
 from ehat.dataflow.nodes.join_to_base import JoinOnEntitiesNode
@@ -170,6 +171,9 @@ class _ReadSqlSourceNodeCounter(DataflowPlanNodeVisitor[int]):
         return self._sum_parents(node)
 
     def visit_join_to_custom_granularity_node(self, node: JoinToCustomGranularityNode) -> int:  # noqa: D102
+        return self._sum_parents(node)
+
+    def visit_join_aggregated_dimensions_node(self, node: JoinAggregatedDimensionsNode) -> int:  # noqa: D102
         return self._sum_parents(node)
 
     def visit_join_to_each_node(self, node: JoinToEachNode) -> int:  # noqa: D102

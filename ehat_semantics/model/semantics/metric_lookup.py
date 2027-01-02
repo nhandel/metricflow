@@ -340,6 +340,10 @@ class MetricLookup:
                 or aggregation_type is AggregationType.MAX
                 or aggregation_type is AggregationType.MEDIAN
                 or aggregation_type is AggregationType.PERCENTILE
+                # Metrics can't have these yet, see `MeasureAggregationRule`.
+                or aggregation_type is AggregationType.ANY
+                or aggregation_type is AggregationType.MIN_BY
+                or aggregation_type is AggregationType.MAX_BY
             ):
                 return None
             else:

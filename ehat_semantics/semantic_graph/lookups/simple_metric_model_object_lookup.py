@@ -106,6 +106,7 @@ class SimpleMetricModelObjectLookup(ModelObjectLookup):
                 agg_time_dimension_grain=agg_time_dimension_grain,
                 model_id=self.model_id,
                 filter=metric.filter or PydanticWhereFilterIntersection(where_filters=[]),
+                where=metric_aggregation_params.where,
             )
             simple_metric_inputs.append(simple_metric_input)
 

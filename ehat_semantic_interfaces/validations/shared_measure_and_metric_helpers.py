@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import List, Literal, Optional, Sequence, Union
+from typing import Iterable, List, Literal, Optional, Sequence, Union
 
 from typing_extensions import assert_never
 
@@ -12,6 +12,7 @@ from ehat_semantic_interfaces.protocols.measure import (
 )
 from ehat_semantic_interfaces.protocols.semantic_model import SemanticModel
 from ehat_semantic_interfaces.references import (
+    MeasureReference,
     MetricModelReference,
     TimeDimensionReference,
 )
@@ -78,7 +79,12 @@ class SharedMeasureAndMetricHelpers:
 
         # Validates that the non_additive_dimension exists as a time dimension in the semantic model
         matching_dimension = next(
-            (dim for dim in semantic_model.dimensions if non_additive_dimension.name == dim.name), None
+            (
+                dim
+                for dim in semantic_model.dimensions
+                if non_additive_dimension.name == dim.name and dim.measure is None
+            ),
+            None,
         )
         if matching_dimension is None:
             issues.append(
@@ -157,6 +163,33 @@ class SharedMeasureAndMetricHelpers:
         return issues
 
     @staticmethod
+    def get_direct_measure_references(metric: Metric) -> Sequence[MeasureReference]:
+        """Return the measures that the metric itself has, and not those of its input metrics."""
+        conversion_params = metric.type_params.conversion_type_params
+        input_measures = (
+            metric.type_params.measure,
+            conversion_params.base_measure if conversion_params is not None else None,
+            conversion_params.conversion_measure if conversion_params is not None else None,
+        )
+        return tuple(input_measure.measure_reference for input_measure in input_measures if input_measure is not None)
+
+    @staticmethod
+    def find_problems_for_metrics(agg: AggregationType, where: Optional[str]) -> Iterable[str]:
+        """Return what only dimensions support."""
+        if agg is AggregationType.ANY:
+            yield "`any` is true or false, and the value of a metric has to be a number."
+        if agg.uses_one_row:
+            yield f"`{agg.value}` isn't available for metrics yet, only for dimensions."
+        if where is not None:
+            yield "`where` isn't available for metrics yet, only for dimensions. Use a `filter` in the metric instead."
+
+    @staticmethod
+    def find_agg_time_dimension_name(semantic_model: SemanticModel, measure: Measure) -> Optional[str]:
+        """Return the date of the measure, or None. Only metrics need one, see `AggregationTimeDimensionRule`."""
+        default_name = semantic_model.defaults.agg_time_dimension if semantic_model.defaults is not None else None
+        return measure.agg_time_dimension or default_name
+
+    @staticmethod
     def validate_expr_for_count_aggregation(  # noqa: D102
         context: ValidationContext,
         object_name: str,
@@ -167,7 +200,7 @@ class SharedMeasureAndMetricHelpers:
         issues: List[ValidationIssue] = []
         if agg_type != AggregationType.COUNT:
             return []
-        if expr is None:
+        if expr is None and object_type == "Metric":
             issues.append(
                 ValidationError(
                     context=context,
@@ -215,7 +248,8 @@ class SharedMeasureAndMetricHelpers:
                         ),
                     )
                 )
-            elif agg_params.percentile <= 0 or agg_params.percentile >= 1:
+            # Also an error for NaN.
+            elif not 0 < agg_params.percentile < 1:
                 issues.append(
                     ValidationError(
                         context=context,
@@ -249,10 +283,12 @@ class SharedMeasureAndMetricHelpers:
                         )
                     )
         elif agg_params and (
-            agg_params.percentile or agg_params.use_discrete_percentile or agg_params.use_approximate_percentile
+            agg_params.percentile is not None
+            or agg_params.use_discrete_percentile
+            or agg_params.use_approximate_percentile
         ):
             wrong_params = []
-            if agg_params.percentile:
+            if agg_params.percentile is not None:
                 wrong_params.append("percentile")
             if agg_params.use_discrete_percentile:
                 wrong_params.append("use_discrete_percentile")

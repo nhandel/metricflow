@@ -49,6 +49,10 @@ class LowerCaseNamesRule(ProtocolHint[SemanticManifestTransformRule[PydanticSema
         if semantic_model.dimensions:
             for dimension in semantic_model.dimensions:
                 dimension.name = dimension.name.lower()
+                if dimension.measure is not None:
+                    dimension.measure = dimension.measure.lower()
+                if dimension.entity is not None:
+                    dimension.entity = dimension.entity.lower()
         if semantic_model.defaults and semantic_model.defaults.agg_time_dimension:
             semantic_model.defaults.agg_time_dimension = semantic_model.defaults.agg_time_dimension.lower()
 

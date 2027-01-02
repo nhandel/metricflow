@@ -4,6 +4,7 @@ import logging
 from collections.abc import Sequence
 from typing import Type
 
+from ehat_semantics.semantic_graph.builder.aggregated_dimension_subgraph import AggregatedDimensionSubgraphGenerator
 from ehat_semantics.semantic_graph.builder.categorical_dimension_subgraph import (
     CategoricalDimensionSubgraphGenerator,
 )
@@ -44,6 +45,7 @@ class SemanticGraphBuilder:
         TimeDimensionSubgraphGenerator,
         TimeEntitySubgraphGenerator,
         ComplexMetricSubgraphGenerator,
+        AggregatedDimensionSubgraphGenerator,
     )
 
     @override
