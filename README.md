@@ -310,7 +310,8 @@ metric counts.
   further inside and in the filter of a metric.
 - Each simple metric needs a path to the customer, or a [default](#choose-between-join-paths) if there are several. A role only
   counts if it's the default.
-- A dimension can't use a metric that depends on the dimension itself, for example in its filter.
+- A dimension can't use a metric that depends on the dimension itself, for example in its filter, or one with the name of the
+  entity.
 - A new order can change the group of a customer in every month. So `map_affected_buckets` asks for a full rebuild if a table that
   the metric reads has changed.
 
