@@ -1,0 +1,911 @@
+test_name: test_sql_for_each_engine
+test_filename: test_data_checks.py
+docstring:
+  Show the SQL of one check of each kind. It's the same each time.
+---
+BigQuery: duplicate_key, fail
+No two rows of main.days have the same `day`.
+
+-- Keep the Rows That Break the Rule
+SELECT
+  key_value
+  , row_count
+FROM (
+  -- Read main.days
+  -- Count the Rows
+  SELECT
+    day AS key_value
+    , COUNT(1) AS row_count
+  FROM main.days
+  GROUP BY key_value
+) row_count_by_key_value
+WHERE key_value IS NOT NULL AND row_count > 1
+
+
+BigQuery: null_key, fail
+`day` in main.days is never NULL.
+
+-- Read main.days
+-- Count the Rows
+SELECT
+  day AS key_value
+  , COUNT(1) AS row_count
+FROM main.days
+WHERE day IS NULL
+GROUP BY key_value
+
+
+BigQuery: overlapping_validity, fail
+No two rows of main.tiers with the same `customer_id` are valid at the same time. A row is valid from `valid_from` until before `valid_to`.
+
+-- Keep the Rows That Break the Rule
+SELECT
+  key_value
+  , valid_from
+  , valid_to
+  , next_valid_from
+FROM (
+  -- Read main.tiers
+  -- Find When the Next Row Starts
+  SELECT
+    customer_id AS key_value
+    , valid_from
+    , valid_to
+    , LEAD(valid_from) OVER (PARTITION BY customer_id ORDER BY valid_from ASC) AS next_valid_from
+  FROM main.tiers
+  WHERE valid_from < valid_to OR valid_to IS NULL
+) filtered_tiers
+WHERE key_value IS NOT NULL
+  AND valid_from IS NOT NULL
+  AND next_valid_from IS NOT NULL
+  AND (next_valid_from < valid_to OR valid_to IS NULL)
+
+
+BigQuery: unmatched_foreign_key, report
+Each `customer_id` in main.orders is the `customer_id` of a row in main.tiers that is valid at `ordered_at`.
+
+-- Keep the Rows That Break the Rule
+SELECT
+  key_value
+  , row_count
+FROM (
+  -- Count the Rows
+  SELECT
+    orders.customer_id AS key_value
+    , COUNT(1) AS row_count
+  FROM main.orders
+  LEFT OUTER JOIN main.tiers
+    ON orders.customer_id = tiers.customer_id
+      AND TIMESTAMP_TRUNC(orders.ordered_at, day) >= tiers.valid_from
+      AND (
+        TIMESTAMP_TRUNC(orders.ordered_at, day) < tiers.valid_to
+        OR tiers.valid_to IS NULL
+      )
+  WHERE tiers.customer_id IS NULL
+  GROUP BY key_value
+) row_count_by_key_value
+WHERE key_value IS NOT NULL
+
+
+BigQuery: null_date, report
+`ordered_at` in main.orders is never NULL.
+
+-- Read main.orders
+-- Count the Rows
+SELECT
+  TIMESTAMP_TRUNC(ordered_at, day) AS date_value
+  , COUNT(1) AS row_count
+FROM main.orders
+WHERE TIMESTAMP_TRUNC(ordered_at, day) IS NULL
+GROUP BY date_value
+
+
+BigQuery: date_not_in_calendar, report
+Each `valid_to` in main.tiers is in the calendar main.days.
+
+WITH tiers_rows AS (
+  -- Read main.tiers
+  SELECT
+    valid_to AS date_value
+  FROM main.tiers
+)
+
+, days_rows AS (
+  -- Read main.days
+  SELECT
+    day AS joined_value
+  FROM main.days
+)
+
+, row_count_by_date_value AS (
+  -- Count the Rows
+  SELECT
+    tiers_rows.date_value AS date_value
+    , COUNT(1) AS row_count
+  FROM tiers_rows
+  LEFT OUTER JOIN days_rows
+    ON tiers_rows.date_value = days_rows.joined_value
+  WHERE days_rows.joined_value IS NULL
+  GROUP BY date_value
+)
+
+SELECT
+  date_value
+  , row_count
+FROM row_count_by_date_value
+WHERE date_value IS NOT NULL
+
+
+DuckDB: duplicate_key, fail
+No two rows of main.days have the same `day`.
+
+-- Keep the Rows That Break the Rule
+SELECT
+  key_value
+  , row_count
+FROM (
+  -- Read main.days
+  -- Count the Rows
+  SELECT
+    day AS key_value
+    , COUNT(1) AS row_count
+  FROM main.days
+  GROUP BY day
+) row_count_by_key_value
+WHERE key_value IS NOT NULL AND row_count > 1
+
+
+DuckDB: null_key, fail
+`day` in main.days is never NULL.
+
+-- Read main.days
+-- Count the Rows
+SELECT
+  day AS key_value
+  , COUNT(1) AS row_count
+FROM main.days
+WHERE day IS NULL
+GROUP BY day
+
+
+DuckDB: overlapping_validity, fail
+No two rows of main.tiers with the same `customer_id` are valid at the same time. A row is valid from `valid_from` until before `valid_to`.
+
+-- Keep the Rows That Break the Rule
+SELECT
+  key_value
+  , valid_from
+  , valid_to
+  , next_valid_from
+FROM (
+  -- Read main.tiers
+  -- Find When the Next Row Starts
+  SELECT
+    customer_id AS key_value
+    , valid_from
+    , valid_to
+    , LEAD(valid_from) OVER (PARTITION BY customer_id ORDER BY valid_from ASC) AS next_valid_from
+  FROM main.tiers
+  WHERE valid_from < valid_to OR valid_to IS NULL
+) filtered_tiers
+WHERE key_value IS NOT NULL
+  AND valid_from IS NOT NULL
+  AND next_valid_from IS NOT NULL
+  AND (next_valid_from < valid_to OR valid_to IS NULL)
+
+
+DuckDB: unmatched_foreign_key, report
+Each `customer_id` in main.orders is the `customer_id` of a row in main.tiers that is valid at `ordered_at`.
+
+-- Keep the Rows That Break the Rule
+SELECT
+  key_value
+  , row_count
+FROM (
+  -- Count the Rows
+  SELECT
+    orders.customer_id AS key_value
+    , COUNT(1) AS row_count
+  FROM main.orders
+  LEFT OUTER JOIN main.tiers
+    ON orders.customer_id = tiers.customer_id
+      AND DATE_TRUNC('day', orders.ordered_at) >= tiers.valid_from
+      AND (DATE_TRUNC('day', orders.ordered_at) < tiers.valid_to OR tiers.valid_to IS NULL)
+  WHERE tiers.customer_id IS NULL
+  GROUP BY orders.customer_id
+) row_count_by_key_value
+WHERE key_value IS NOT NULL
+
+
+DuckDB: null_date, report
+`ordered_at` in main.orders is never NULL.
+
+-- Read main.orders
+-- Count the Rows
+SELECT
+  DATE_TRUNC('day', ordered_at) AS date_value
+  , COUNT(1) AS row_count
+FROM main.orders
+WHERE DATE_TRUNC('day', ordered_at) IS NULL
+GROUP BY DATE_TRUNC('day', ordered_at)
+
+
+DuckDB: date_not_in_calendar, report
+Each `valid_to` in main.tiers is in the calendar main.days.
+
+WITH tiers_rows AS (
+  -- Read main.tiers
+  SELECT
+    valid_to AS date_value
+  FROM main.tiers
+)
+
+, days_rows AS (
+  -- Read main.days
+  SELECT
+    day AS joined_value
+  FROM main.days
+)
+
+, row_count_by_date_value AS (
+  -- Count the Rows
+  SELECT
+    tiers_rows.date_value
+    , COUNT(1) AS row_count
+  FROM tiers_rows
+  LEFT OUTER JOIN days_rows
+    ON tiers_rows.date_value = days_rows.joined_value
+  WHERE days_rows.joined_value IS NULL
+  GROUP BY tiers_rows.date_value
+)
+
+SELECT
+  date_value
+  , row_count
+FROM row_count_by_date_value
+WHERE date_value IS NOT NULL
+
+
+Redshift: duplicate_key, fail
+No two rows of main.days have the same `day`.
+
+-- Keep the Rows That Break the Rule
+SELECT
+  key_value
+  , row_count
+FROM (
+  -- Read main.days
+  -- Count the Rows
+  SELECT
+    day AS key_value
+    , COUNT(1) AS row_count
+  FROM main.days
+  GROUP BY day
+) row_count_by_key_value
+WHERE key_value IS NOT NULL AND row_count > 1
+
+
+Redshift: null_key, fail
+`day` in main.days is never NULL.
+
+-- Read main.days
+-- Count the Rows
+SELECT
+  day AS key_value
+  , COUNT(1) AS row_count
+FROM main.days
+WHERE day IS NULL
+GROUP BY day
+
+
+Redshift: overlapping_validity, fail
+No two rows of main.tiers with the same `customer_id` are valid at the same time. A row is valid from `valid_from` until before `valid_to`.
+
+-- Keep the Rows That Break the Rule
+SELECT
+  key_value
+  , valid_from
+  , valid_to
+  , next_valid_from
+FROM (
+  -- Read main.tiers
+  -- Find When the Next Row Starts
+  SELECT
+    customer_id AS key_value
+    , valid_from
+    , valid_to
+    , LEAD(valid_from) OVER (PARTITION BY customer_id ORDER BY valid_from ASC) AS next_valid_from
+  FROM main.tiers
+  WHERE valid_from < valid_to OR valid_to IS NULL
+) filtered_tiers
+WHERE key_value IS NOT NULL
+  AND valid_from IS NOT NULL
+  AND next_valid_from IS NOT NULL
+  AND (next_valid_from < valid_to OR valid_to IS NULL)
+
+
+Redshift: unmatched_foreign_key, report
+Each `customer_id` in main.orders is the `customer_id` of a row in main.tiers that is valid at `ordered_at`.
+
+-- Keep the Rows That Break the Rule
+SELECT
+  key_value
+  , row_count
+FROM (
+  -- Count the Rows
+  SELECT
+    orders.customer_id AS key_value
+    , COUNT(1) AS row_count
+  FROM main.orders
+  LEFT OUTER JOIN main.tiers
+    ON orders.customer_id = tiers.customer_id
+      AND DATE_TRUNC('day', orders.ordered_at) >= tiers.valid_from
+      AND (DATE_TRUNC('day', orders.ordered_at) < tiers.valid_to OR tiers.valid_to IS NULL)
+  WHERE tiers.customer_id IS NULL
+  GROUP BY orders.customer_id
+) row_count_by_key_value
+WHERE key_value IS NOT NULL
+
+
+Redshift: null_date, report
+`ordered_at` in main.orders is never NULL.
+
+-- Read main.orders
+-- Count the Rows
+SELECT
+  DATE_TRUNC('day', ordered_at) AS date_value
+  , COUNT(1) AS row_count
+FROM main.orders
+WHERE DATE_TRUNC('day', ordered_at) IS NULL
+GROUP BY DATE_TRUNC('day', ordered_at)
+
+
+Redshift: date_not_in_calendar, report
+Each `valid_to` in main.tiers is in the calendar main.days.
+
+WITH tiers_rows AS (
+  -- Read main.tiers
+  SELECT
+    valid_to AS date_value
+  FROM main.tiers
+)
+
+, days_rows AS (
+  -- Read main.days
+  SELECT
+    day AS joined_value
+  FROM main.days
+)
+
+, row_count_by_date_value AS (
+  -- Count the Rows
+  SELECT
+    tiers_rows.date_value
+    , COUNT(1) AS row_count
+  FROM tiers_rows
+  LEFT OUTER JOIN days_rows
+    ON tiers_rows.date_value = days_rows.joined_value
+  WHERE days_rows.joined_value IS NULL
+  GROUP BY tiers_rows.date_value
+)
+
+SELECT
+  date_value
+  , row_count
+FROM row_count_by_date_value
+WHERE date_value IS NOT NULL
+
+
+Postgres: duplicate_key, fail
+No two rows of main.days have the same `day`.
+
+-- Keep the Rows That Break the Rule
+SELECT
+  key_value
+  , row_count
+FROM (
+  -- Read main.days
+  -- Count the Rows
+  SELECT
+    day AS key_value
+    , COUNT(1) AS row_count
+  FROM main.days
+  GROUP BY day
+) row_count_by_key_value
+WHERE key_value IS NOT NULL AND row_count > 1
+
+
+Postgres: null_key, fail
+`day` in main.days is never NULL.
+
+-- Read main.days
+-- Count the Rows
+SELECT
+  day AS key_value
+  , COUNT(1) AS row_count
+FROM main.days
+WHERE day IS NULL
+GROUP BY day
+
+
+Postgres: overlapping_validity, fail
+No two rows of main.tiers with the same `customer_id` are valid at the same time. A row is valid from `valid_from` until before `valid_to`.
+
+-- Keep the Rows That Break the Rule
+SELECT
+  key_value
+  , valid_from
+  , valid_to
+  , next_valid_from
+FROM (
+  -- Read main.tiers
+  -- Find When the Next Row Starts
+  SELECT
+    customer_id AS key_value
+    , valid_from
+    , valid_to
+    , LEAD(valid_from) OVER (PARTITION BY customer_id ORDER BY valid_from ASC) AS next_valid_from
+  FROM main.tiers
+  WHERE valid_from < valid_to OR valid_to IS NULL
+) filtered_tiers
+WHERE key_value IS NOT NULL
+  AND valid_from IS NOT NULL
+  AND next_valid_from IS NOT NULL
+  AND (next_valid_from < valid_to OR valid_to IS NULL)
+
+
+Postgres: unmatched_foreign_key, report
+Each `customer_id` in main.orders is the `customer_id` of a row in main.tiers that is valid at `ordered_at`.
+
+-- Keep the Rows That Break the Rule
+SELECT
+  key_value
+  , row_count
+FROM (
+  -- Count the Rows
+  SELECT
+    orders.customer_id AS key_value
+    , COUNT(1) AS row_count
+  FROM main.orders
+  LEFT OUTER JOIN main.tiers
+    ON orders.customer_id = tiers.customer_id
+      AND DATE_TRUNC('day', orders.ordered_at) >= tiers.valid_from
+      AND (DATE_TRUNC('day', orders.ordered_at) < tiers.valid_to OR tiers.valid_to IS NULL)
+  WHERE tiers.customer_id IS NULL
+  GROUP BY orders.customer_id
+) row_count_by_key_value
+WHERE key_value IS NOT NULL
+
+
+Postgres: null_date, report
+`ordered_at` in main.orders is never NULL.
+
+-- Read main.orders
+-- Count the Rows
+SELECT
+  DATE_TRUNC('day', ordered_at) AS date_value
+  , COUNT(1) AS row_count
+FROM main.orders
+WHERE DATE_TRUNC('day', ordered_at) IS NULL
+GROUP BY DATE_TRUNC('day', ordered_at)
+
+
+Postgres: date_not_in_calendar, report
+Each `valid_to` in main.tiers is in the calendar main.days.
+
+WITH tiers_rows AS (
+  -- Read main.tiers
+  SELECT
+    valid_to AS date_value
+  FROM main.tiers
+)
+
+, days_rows AS (
+  -- Read main.days
+  SELECT
+    day AS joined_value
+  FROM main.days
+)
+
+, row_count_by_date_value AS (
+  -- Count the Rows
+  SELECT
+    tiers_rows.date_value
+    , COUNT(1) AS row_count
+  FROM tiers_rows
+  LEFT OUTER JOIN days_rows
+    ON tiers_rows.date_value = days_rows.joined_value
+  WHERE days_rows.joined_value IS NULL
+  GROUP BY tiers_rows.date_value
+)
+
+SELECT
+  date_value
+  , row_count
+FROM row_count_by_date_value
+WHERE date_value IS NOT NULL
+
+
+Snowflake: duplicate_key, fail
+No two rows of main.days have the same `day`.
+
+-- Keep the Rows That Break the Rule
+SELECT
+  key_value
+  , row_count
+FROM (
+  -- Read main.days
+  -- Count the Rows
+  SELECT
+    day AS key_value
+    , COUNT(1) AS row_count
+  FROM main.days
+  GROUP BY day
+) row_count_by_key_value
+WHERE key_value IS NOT NULL AND row_count > 1
+
+
+Snowflake: null_key, fail
+`day` in main.days is never NULL.
+
+-- Read main.days
+-- Count the Rows
+SELECT
+  day AS key_value
+  , COUNT(1) AS row_count
+FROM main.days
+WHERE day IS NULL
+GROUP BY day
+
+
+Snowflake: overlapping_validity, fail
+No two rows of main.tiers with the same `customer_id` are valid at the same time. A row is valid from `valid_from` until before `valid_to`.
+
+-- Keep the Rows That Break the Rule
+SELECT
+  key_value
+  , valid_from
+  , valid_to
+  , next_valid_from
+FROM (
+  -- Read main.tiers
+  -- Find When the Next Row Starts
+  SELECT
+    customer_id AS key_value
+    , valid_from
+    , valid_to
+    , LEAD(valid_from) OVER (PARTITION BY customer_id ORDER BY valid_from ASC) AS next_valid_from
+  FROM main.tiers
+  WHERE valid_from < valid_to OR valid_to IS NULL
+) filtered_tiers
+WHERE key_value IS NOT NULL
+  AND valid_from IS NOT NULL
+  AND next_valid_from IS NOT NULL
+  AND (next_valid_from < valid_to OR valid_to IS NULL)
+
+
+Snowflake: unmatched_foreign_key, report
+Each `customer_id` in main.orders is the `customer_id` of a row in main.tiers that is valid at `ordered_at`.
+
+-- Keep the Rows That Break the Rule
+SELECT
+  key_value
+  , row_count
+FROM (
+  -- Count the Rows
+  SELECT
+    orders.customer_id AS key_value
+    , COUNT(1) AS row_count
+  FROM main.orders
+  LEFT OUTER JOIN main.tiers
+    ON orders.customer_id = tiers.customer_id
+      AND DATE_TRUNC('day', orders.ordered_at) >= tiers.valid_from
+      AND (DATE_TRUNC('day', orders.ordered_at) < tiers.valid_to OR tiers.valid_to IS NULL)
+  WHERE tiers.customer_id IS NULL
+  GROUP BY orders.customer_id
+) row_count_by_key_value
+WHERE key_value IS NOT NULL
+
+
+Snowflake: null_date, report
+`ordered_at` in main.orders is never NULL.
+
+-- Read main.orders
+-- Count the Rows
+SELECT
+  DATE_TRUNC('day', ordered_at) AS date_value
+  , COUNT(1) AS row_count
+FROM main.orders
+WHERE DATE_TRUNC('day', ordered_at) IS NULL
+GROUP BY DATE_TRUNC('day', ordered_at)
+
+
+Snowflake: date_not_in_calendar, report
+Each `valid_to` in main.tiers is in the calendar main.days.
+
+WITH tiers_rows AS (
+  -- Read main.tiers
+  SELECT
+    valid_to AS date_value
+  FROM main.tiers
+)
+
+, days_rows AS (
+  -- Read main.days
+  SELECT
+    day AS joined_value
+  FROM main.days
+)
+
+, row_count_by_date_value AS (
+  -- Count the Rows
+  SELECT
+    tiers_rows.date_value
+    , COUNT(1) AS row_count
+  FROM tiers_rows
+  LEFT OUTER JOIN days_rows
+    ON tiers_rows.date_value = days_rows.joined_value
+  WHERE days_rows.joined_value IS NULL
+  GROUP BY tiers_rows.date_value
+)
+
+SELECT
+  date_value
+  , row_count
+FROM row_count_by_date_value
+WHERE date_value IS NOT NULL
+
+
+Databricks: duplicate_key, fail
+No two rows of main.days have the same `day`.
+
+-- Keep the Rows That Break the Rule
+SELECT
+  key_value
+  , row_count
+FROM (
+  -- Read main.days
+  -- Count the Rows
+  SELECT
+    day AS key_value
+    , COUNT(1) AS row_count
+  FROM main.days
+  GROUP BY day
+) row_count_by_key_value
+WHERE key_value IS NOT NULL AND row_count > 1
+
+
+Databricks: null_key, fail
+`day` in main.days is never NULL.
+
+-- Read main.days
+-- Count the Rows
+SELECT
+  day AS key_value
+  , COUNT(1) AS row_count
+FROM main.days
+WHERE day IS NULL
+GROUP BY day
+
+
+Databricks: overlapping_validity, fail
+No two rows of main.tiers with the same `customer_id` are valid at the same time. A row is valid from `valid_from` until before `valid_to`.
+
+-- Keep the Rows That Break the Rule
+SELECT
+  key_value
+  , valid_from
+  , valid_to
+  , next_valid_from
+FROM (
+  -- Read main.tiers
+  -- Find When the Next Row Starts
+  SELECT
+    customer_id AS key_value
+    , valid_from
+    , valid_to
+    , LEAD(valid_from) OVER (PARTITION BY customer_id ORDER BY valid_from ASC) AS next_valid_from
+  FROM main.tiers
+  WHERE valid_from < valid_to OR valid_to IS NULL
+) filtered_tiers
+WHERE key_value IS NOT NULL
+  AND valid_from IS NOT NULL
+  AND next_valid_from IS NOT NULL
+  AND (next_valid_from < valid_to OR valid_to IS NULL)
+
+
+Databricks: unmatched_foreign_key, report
+Each `customer_id` in main.orders is the `customer_id` of a row in main.tiers that is valid at `ordered_at`.
+
+-- Keep the Rows That Break the Rule
+SELECT
+  key_value
+  , row_count
+FROM (
+  -- Count the Rows
+  SELECT
+    orders.customer_id AS key_value
+    , COUNT(1) AS row_count
+  FROM main.orders
+  LEFT OUTER JOIN main.tiers
+    ON orders.customer_id = tiers.customer_id
+      AND DATE_TRUNC('day', orders.ordered_at) >= tiers.valid_from
+      AND (DATE_TRUNC('day', orders.ordered_at) < tiers.valid_to OR tiers.valid_to IS NULL)
+  WHERE tiers.customer_id IS NULL
+  GROUP BY orders.customer_id
+) row_count_by_key_value
+WHERE key_value IS NOT NULL
+
+
+Databricks: null_date, report
+`ordered_at` in main.orders is never NULL.
+
+-- Read main.orders
+-- Count the Rows
+SELECT
+  DATE_TRUNC('day', ordered_at) AS date_value
+  , COUNT(1) AS row_count
+FROM main.orders
+WHERE DATE_TRUNC('day', ordered_at) IS NULL
+GROUP BY DATE_TRUNC('day', ordered_at)
+
+
+Databricks: date_not_in_calendar, report
+Each `valid_to` in main.tiers is in the calendar main.days.
+
+WITH tiers_rows AS (
+  -- Read main.tiers
+  SELECT
+    valid_to AS date_value
+  FROM main.tiers
+)
+
+, days_rows AS (
+  -- Read main.days
+  SELECT
+    day AS joined_value
+  FROM main.days
+)
+
+, row_count_by_date_value AS (
+  -- Count the Rows
+  SELECT
+    tiers_rows.date_value
+    , COUNT(1) AS row_count
+  FROM tiers_rows
+  LEFT OUTER JOIN days_rows
+    ON tiers_rows.date_value = days_rows.joined_value
+  WHERE days_rows.joined_value IS NULL
+  GROUP BY tiers_rows.date_value
+)
+
+SELECT
+  date_value
+  , row_count
+FROM row_count_by_date_value
+WHERE date_value IS NOT NULL
+
+
+ClickHouse: duplicate_key, fail
+No two rows of main.days have the same `day`.
+
+SELECT
+  key_value
+  , row_count
+FROM (
+  SELECT
+    day AS key_value
+    , COUNT(1) AS row_count
+  FROM main.days
+  GROUP BY day
+) row_count_by_key_value
+WHERE key_value IS NOT NULL AND row_count > 1
+SETTINGS join_use_nulls = 1
+
+
+ClickHouse: null_key, fail
+`day` in main.days is never NULL.
+
+SELECT
+  day AS key_value
+  , COUNT(1) AS row_count
+FROM main.days
+WHERE day IS NULL
+GROUP BY day
+SETTINGS join_use_nulls = 1
+
+
+ClickHouse: overlapping_validity, fail
+No two rows of main.tiers with the same `customer_id` are valid at the same time. A row is valid from `valid_from` until before `valid_to`.
+
+SELECT
+  key_value
+  , valid_from
+  , valid_to
+  , next_valid_from
+FROM (
+  SELECT
+    customer_id AS key_value
+    , valid_from
+    , valid_to
+    , leadInFrame(toNullable(valid_from)) OVER (
+      PARTITION BY customer_id
+      ORDER BY valid_from ASC
+      ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
+    ) AS next_valid_from
+  FROM main.tiers
+  WHERE valid_from < valid_to OR valid_to IS NULL
+) filtered_tiers
+WHERE key_value IS NOT NULL
+  AND valid_from IS NOT NULL
+  AND next_valid_from IS NOT NULL
+  AND (next_valid_from < valid_to OR valid_to IS NULL)
+SETTINGS join_use_nulls = 1
+
+
+ClickHouse: unmatched_foreign_key, report
+Each `customer_id` in main.orders is the `customer_id` of a row in main.tiers that is valid at `ordered_at`.
+
+SELECT
+  key_value
+  , row_count
+FROM (
+  SELECT
+    orders.customer_id AS key_value
+    , COUNT(1) AS row_count
+  FROM main.orders
+  LEFT OUTER JOIN main.tiers
+    ON orders.customer_id = tiers.customer_id
+      AND toStartOfDay(orders.ordered_at) >= tiers.valid_from
+      AND (toStartOfDay(orders.ordered_at) < tiers.valid_to OR tiers.valid_to IS NULL)
+  WHERE tiers.customer_id IS NULL
+  GROUP BY orders.customer_id
+) row_count_by_key_value
+WHERE key_value IS NOT NULL
+SETTINGS join_use_nulls = 1
+
+
+ClickHouse: null_date, report
+`ordered_at` in main.orders is never NULL.
+
+SELECT
+  toStartOfDay(ordered_at) AS date_value
+  , COUNT(1) AS row_count
+FROM main.orders
+WHERE toStartOfDay(ordered_at) IS NULL
+GROUP BY toStartOfDay(ordered_at)
+SETTINGS join_use_nulls = 1
+
+
+ClickHouse: date_not_in_calendar, report
+Each `valid_to` in main.tiers is in the calendar main.days.
+
+WITH tiers_rows AS (
+  SELECT
+    valid_to AS date_value
+  FROM main.tiers
+)
+
+, days_rows AS (
+  SELECT
+    day AS joined_value
+  FROM main.days
+)
+
+, row_count_by_date_value AS (
+  SELECT
+    tiers_rows.date_value AS date_value
+    , COUNT(1) AS row_count
+  FROM tiers_rows
+  LEFT OUTER JOIN days_rows
+    ON tiers_rows.date_value = days_rows.joined_value
+  WHERE days_rows.joined_value IS NULL
+  GROUP BY tiers_rows.date_value
+)
+
+SELECT
+  date_value
+  , row_count
+FROM row_count_by_date_value
+WHERE date_value IS NOT NULL
+SETTINGS join_use_nulls = 1
