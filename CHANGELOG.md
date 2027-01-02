@@ -174,6 +174,7 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
 - Report cumulative metrics that have no input, an input that is not a simple metric, or an empty window during validation
 - Read an element that is reached through multiple entities from the table that its name refers to when joined tables have the same element or entity names
 - Keep values from a joined table when a second join, through that table to an SCD table, has no valid row
+- Keep values from a joined table when a second join, through that table, has no row in the same partition
 - Preserve configured cumulative and input metric null fills on groups introduced when combining metrics
 - Count expressions with `AND`, `OR`, or `NOT` correctly when using the `count` aggregation
 - Join a daily partition to a weekly or monthly partition by the shared grain instead of only matching the first day

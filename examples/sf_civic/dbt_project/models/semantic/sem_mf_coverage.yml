@@ -375,3 +375,36 @@ semantic_models:
       - name: monthly_ending_backlog_sum
         agg: sum
         expr: ending_open_311_cases
+
+  # 8. Partition on a table that is joined through another one: tenant_partition, here and in supervisor_districts
+  - name: traffic_crashes_partition_ext
+    description: "Crashes that only match the supervisor district of their intersection if both belong to the same tenant."
+    model: ref('fct_traffic_crashes')
+    defaults:
+      agg_time_dimension: crash_partition_date
+    entities:
+      - name: fiscal_day
+        type: foreign
+        expr: collision_date
+      - name: crash_partition_ext
+        type: primary
+        expr: crash_id
+      - name: intersection
+        type: foreign
+        expr: intersection_cnn
+    dimensions:
+      - name: crash_partition_date
+        type: time
+        expr: collision_date
+        type_params:
+          time_granularity: day
+      - name: tenant_partition
+        type: categorical
+        expr: tenant_id
+        is_partition: true
+    measures:
+      - name: traffic_crashes_by_partition
+        description: "Crashes, joined to the supervisor districts of the same tenant."
+        agg: count
+        expr: crash_id
+        create_metric: true
