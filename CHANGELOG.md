@@ -42,6 +42,11 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
   ignored
 - Join a semantic model to itself through an entity with a `role`, such as the `manager` of an `employee`. Use
   `manager__full_name` in queries, or `sales_rep__manager__full_name` from another table
+- Use tables that are three joins away, such as `order__customer__region__manager` for an event. Previously, the limit was two.
+  Names that have several join paths because of that need a decision as well, which the validation lists. It also asks for a
+  `role` if two tables that are now within reach have the same name for an entity. If the second table has a partition that
+  the metric's table doesn't have, and the fourth one has the same partition but no matching row, the values of the third
+  one are `NULL` as well
 - Filters with `EXISTS(order__tags WHERE tag_name = 'gift')`, for models that have many rows for each row of the metric's
   model. Each order still counts once. `EhatEngine.list_collections()` lists what can be used, and `related_name` of a
   foreign entity sets the name. See the README
@@ -71,7 +76,8 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
   never contain values from a filter
 - `default_path_to` for an entity chooses the joins for a short name such as `customer__country` when there are several
   ways to get to `customer`. `no_default_path_to` for a semantic model says that there is no default, and `default_paths`
-  for a simple metric replaces the one of its semantic model. The validation fails if such a name is in none of the lists
+  for a simple metric replaces the one of its semantic model. The validation fails if a query can use such a name and
+  it's in none of the lists
 - Each metric in a query uses its own path for a short name. So events and orders can be grouped by `customer__country`
   together, if events only have the customer of the order or the subscription. Lists of group-by items for several metrics
   have such names as well. The validation warns if the inputs of a derived metric have the same paths, but different
@@ -173,6 +179,7 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
 - Report cumulative metrics that have no input, an input that is not a simple metric, or an empty window during validation
 - Read an element that is reached through multiple entities from the table that its name refers to when joined tables have the same element or entity names
 - Keep values from a joined table when a second join, through that table to an SCD table, has no valid row
+- Keep values from a joined table when a second join, through that table, has no row in the same partition
 - Preserve configured cumulative and input metric null fills on groups introduced when combining metrics
 - Count expressions with `AND`, `OR`, or `NOT` correctly when using the `count` aggregation
 - Join a daily partition to a weekly or monthly partition by the shared grain instead of only matching the first day

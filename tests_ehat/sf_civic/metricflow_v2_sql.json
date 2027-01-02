@@ -38,10 +38,16 @@
   "default_join_path_filter": {
     "not_compiled": "Fact \"legacy\".\"traffic_crashes\" does not provide role \"legacy\".\"metrics\".\"neighborhood\", so its metrics can't be grouped or filtered by \"neighborhood\". Leave \"neighborhood\" out of the query, or query only metrics whose facts provide it"
   },
+  "default_join_path_filter_on_filled_dates": {
+    "not_compiled": "Fact \"legacy\".\"evictions\" does not provide role \"legacy\".\"metrics\".\"neighborhood\", so its metrics can't be grouped or filtered by \"neighborhood\". Leave \"neighborhood\" out of the query, or query only metrics whose facts provide it"
+  },
   "default_join_path_of_each_metric": {
     "not_compiled": "its `neighborhood` isn't a role of the constellation"
   },
   "default_join_path_of_each_metric_filter": {
+    "not_compiled": "Fact \"legacy\".\"bart_od_trips\" does not provide role \"legacy\".\"metrics\".\"neighborhood\", so its metrics can't be grouped or filtered by \"neighborhood\". Leave \"neighborhood\" out of the query, or query only metrics whose facts provide it"
+  },
+  "default_join_path_with_three_joins": {
     "not_compiled": "Fact \"legacy\".\"bart_od_trips\" does not provide role \"legacy\".\"metrics\".\"neighborhood\", so its metrics can't be grouped or filtered by \"neighborhood\". Leave \"neighborhood\" out of the query, or query only metrics whose facts provide it"
   },
   "diamond_join": {
@@ -133,6 +139,9 @@
   },
   "part_of_a_date": {
     "sql": "SELECT\n  \"metrics\".\"metric_time__extract_month\" AS \"metric_time__extract_month\",\n  \"metrics\".\"msr_crash_count\" AS \"traffic_crashes\"\nFROM (\n  SELECT\n    \"traffic_crashes\".\"metric_time__extract_month\",\n    \"traffic_crashes\".\"msr_crash_count\"\n  FROM (\n    SELECT\n      EXTRACT(MONTH FROM \"traffic_crashes\".\"collision_date\") AS \"metric_time__extract_month\",\n      COUNT(\"traffic_crashes\".\"crash_id\") AS \"msr_crash_count\"\n    FROM \"sf_civic_source\".\"fct_traffic_crashes\" AS \"traffic_crashes\"\n    GROUP BY\n      EXTRACT(MONTH FROM \"traffic_crashes\".\"collision_date\")\n  ) AS \"traffic_crashes\"\n) AS \"metrics\""
+  },
+  "partition_two_joins_away": {
+    "sql": "SELECT\n  \"metrics\".\"intersection_intersection_name\" AS \"intersection__intersection_name\",\n  \"metrics\".\"intersection_supervisor_district_district_label\" AS \"intersection__supervisor_district__district_label\",\n  \"metrics\".\"msr_traffic_crashes_by_partition\" AS \"traffic_crashes_by_partition\"\nFROM (\n  SELECT\n    \"traffic_crashes_partition_ext\".\"intersection_intersection_name\",\n    \"traffic_crashes_partition_ext\".\"intersection_supervisor_district_district_label\",\n    \"traffic_crashes_partition_ext\".\"msr_traffic_crashes_by_partition\"\n  FROM (\n    SELECT\n      \"intersection\".\"intersection_name\" AS \"intersection_intersection_name\",\n      \"intersection_supervisor_district\".\"district_label\" AS \"intersection_supervisor_district_district_label\",\n      COUNT(\"traffic_crashes_partition_ext\".\"crash_id\") AS \"msr_traffic_crashes_by_partition\"\n    FROM \"sf_civic_source\".\"fct_traffic_crashes\" AS \"traffic_crashes_partition_ext\"\n    LEFT JOIN \"sf_civic_source\".\"dim_intersections\" AS \"intersection\"\n      ON \"intersection\".\"intersection_cnn\" = \"traffic_crashes_partition_ext\".\"intersection_cnn\"\n    LEFT JOIN \"sf_civic_source\".\"dim_supervisor_districts\" AS \"intersection_supervisor_district\"\n      ON \"intersection_supervisor_district\".\"supervisor_district_num\" = \"intersection\".\"supervisor_district_num\"\n    GROUP BY\n      \"intersection\".\"intersection_name\",\n      \"intersection_supervisor_district\".\"district_label\"\n  ) AS \"traffic_crashes_partition_ext\"\n) AS \"metrics\""
   },
   "percentiles_of_many_rows": {
     "not_compiled": "its `tenant` isn't a role of the constellation"

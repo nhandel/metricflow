@@ -335,7 +335,7 @@ def test_two_orders_in_a_row(
     """A return has an order, and another one through its item. Each name uses its own key."""
     if has_orders:
         # A customer can be the one of each order.
-        returns_yaml = _RETURNS.replace("  defaults:", "  no_default_path_to: [customer, payer]\n  defaults:")
+        returns_yaml = _RETURNS.replace("  defaults:", "  no_default_path_to: [customer, payer, referrer]\n  defaults:")
         other_engine = engine_factory.create(_YAML, returns_yaml)
     else:
         other_engine = engine_factory.create(_without("orders"), _RETURNS)

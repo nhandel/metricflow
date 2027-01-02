@@ -447,6 +447,76 @@ metric:
   filter: "{{ Dimension('customer__country') }} = 'US'"
 """
 
+# Each of these has a row for every date, and the filter is applied again after those are added.
+_IF_US = "filter: \"{{ Dimension('customer__country') }} = 'US'\""
+_FILLED_EVENTS_YAML = f"""
+---
+metric:
+  name: filled
+  type: simple
+  type_params: {{measure: {{name: event_total, fill_nulls_with: 0, join_to_timespine: true}}}}
+---
+metric:
+  name: running
+  type: cumulative
+  type_params: {{cumulative_type_params: {{metric: {{name: filled}}, window: 2 days}}}}
+---
+metric:
+  name: running_us
+  type: cumulative
+  type_params: {{cumulative_type_params: {{metric: {{name: filled}}, window: 2 days}}}}
+  {_IF_US}
+---
+metric:
+  name: previous_day
+  type: derived
+  type_params: {{expr: filled, metrics: [{{name: filled, offset_window: 1 day}}]}}
+---
+metric:
+  name: previous_running
+  type: derived
+  type_params: {{expr: running, metrics: [{{name: running, offset_window: 1 day}}]}}
+---
+metric:
+  name: filled_event_count
+  type: simple
+  type_params:
+    metric_aggregation_params: {{semantic_model: events, agg: count}}
+    expr: event_id
+    fill_nulls_with: 0
+    join_to_timespine: true
+---
+metric:
+  name: filled_refund_count
+  type: simple
+  type_params:
+    metric_aggregation_params: {{semantic_model: refunds, agg: count}}
+    expr: refund_id
+    fill_nulls_with: 0
+    join_to_timespine: true
+---
+metric:
+  name: refunded
+  type: conversion
+  type_params:
+    conversion_type_params:
+      base_metric: {{name: filled_event_count}}
+      conversion_metric: {{name: filled_refund_count}}
+      entity: order
+      calculation: conversions
+---
+metric:
+  name: refunded_us
+  type: conversion
+  type_params:
+    conversion_type_params:
+      base_metric: {{name: filled_event_count}}
+      conversion_metric: {{name: filled_refund_count}}
+      entity: order
+      calculation: conversions
+  {_IF_US}
+"""
+
 _COUNTRY_BY_ORDER = (("US", 3), ("FR", 4), ("DE", 8))
 _COUNTRY_BY_SUBSCRIPTION = (("US", 8), ("FR", 5), ("DE", 2))
 
@@ -1526,8 +1596,12 @@ def test_two_roles_in_a_name(engine_factory: _EngineFactory) -> None:
         extra_yaml=_CALLERS_YAML,
     )
     rows_for_name: Mapping[str, Tuple[_Row, ...]] = {
+        "caller__customer__region__manager": (("Bob", 30),),
+        "caller__customer__sales_region__manager": (("Ann", 30),),
         "caller__region__manager": (("Bob", 30),),
         "caller__sales_region__manager": (("Ann", 30),),
+        "order__customer__region__manager": (("Ann", 10), ("Bob", 20)),
+        "order__customer__sales_region__manager": (("Bob", 10), ("Ann", 20)),
     }
     candidate_paths = tuple(rows_for_name)
     assert _get_candidate_paths(engine, metric, ("customer__region__manager",)) == candidate_paths
@@ -1609,3 +1683,132 @@ def test_role_in_another_semantic_model(engine_factory: _EngineFactory) -> None:
         engine = engine_factory.create(_by("events", "order"), extra_yaml=extra_yaml)
         _check_rows(engine, ("event_total",), country, country + ("event_total",), _COUNTRY_BY_ORDER)
     _check_rows(engine, ("purchase_count",), country, country + ("purchase_count",), (("US", 1), ("FR", 1)))
+
+
+@pytest.mark.parametrize(
+    "group_by_name, filter_name",
+    (
+        pytest.param("customer__country", "order__customer__country", id="by_short_name"),
+        pytest.param("order__customer__country", "customer__country", id="by_full_name"),
+    ),
+)
+@pytest.mark.parametrize(
+    "metric_name, expected_values",
+    (
+        pytest.param("filled", ((1, 3),), id="simple"),
+        pytest.param("running", ((1, 3), (2, 3)), id="cumulative"),
+        pytest.param("previous_day", ((2, 3),), id="offset"),
+        pytest.param("previous_running", ((2, 3), (3, 3)), id="offset_cumulative"),
+        pytest.param("refunded", ((1, 1),), id="conversion"),
+    ),
+)
+def test_filter_with_other_name_on_filled_dates(
+    engine_factory: _EngineFactory,
+    metric_name: str,
+    expected_values: Tuple[Tuple[int, int], ...],
+    group_by_name: str,
+    filter_name: str,
+) -> None:
+    """Dates without a customer aren't in the US, also if the filter has the other name of the same path."""
+    _check_rows(
+        engine_factory.create(_by("events", "order"), extra_yaml=_FILLED_EVENTS_YAML),
+        metric_names=(metric_name,),
+        group_by_names=("metric_time__day", group_by_name),
+        where_constraints=(f"{{{{ Dimension('{filter_name}') }}}} = 'US'",),
+        expected_columns=("metric_time__day", group_by_name, metric_name),
+        expected_rows=tuple((datetime(2020, 1, day), "US", value) for day, value in expected_values),
+    )
+
+
+@pytest.mark.parametrize("group_by_name", ("customer__country", "order__customer__country"))
+@pytest.mark.parametrize("metric_name, expected_values", (("running_us", ((1, 3), (2, 3))), ("refunded_us", ((1, 1),))))
+def test_filter_of_metric_on_filled_dates(
+    engine_factory: _EngineFactory, metric_name: str, expected_values: Tuple[Tuple[int, int], ...], group_by_name: str
+) -> None:
+    """The metric has the filter with the short name, and the query can use either one."""
+    _check_rows(
+        engine_factory.create(_by("events", "order"), extra_yaml=_FILLED_EVENTS_YAML),
+        metric_names=(metric_name,),
+        group_by_names=("metric_time__day", group_by_name),
+        expected_columns=("metric_time__day", group_by_name, metric_name),
+        expected_rows=tuple((datetime(2020, 1, day), "US", value) for day, value in expected_values),
+    )
+
+
+@pytest.mark.parametrize(
+    "metric_name, name, other_name, tickets_yaml",
+    (
+        pytest.param("filled_orders", "customer", "order__customer", _TICKETS_YAML, id="own_key"),
+        pytest.param("filled_sales", "buyer", "sale__buyer", _TICKETS_YAML, id="own_role"),
+        pytest.param(
+            "filled_sales",
+            "buyer",
+            "sale_row__buyer",
+            _TICKETS_YAML.replace("$sales\n", "$sales\n  primary_entity: sale_row\n").replace(
+                "name: sale, type: primary", "name: sale, type: unique"
+            ),
+            id="primary_entity_setting",
+        ),
+    ),
+)
+def test_filter_with_other_name_of_own_key(
+    engine_factory: _EngineFactory, metric_name: str, name: str, other_name: str, tickets_yaml: str
+) -> None:
+    """A key in the table of the metric also has multiple names, without any joins."""
+    filled_yaml = """
+---
+metric:
+  name: filled_orders
+  type: simple
+  type_params: {measure: {name: order_count, fill_nulls_with: 0, join_to_timespine: true}}
+---
+metric:
+  name: filled_sales
+  type: simple
+  type_params: {measure: {name: sale_count, fill_nulls_with: 0, join_to_timespine: true}}
+"""
+    engine = engine_factory.create({}, extra_yaml=tickets_yaml + filled_yaml)
+    for group_by_name, filter_name in ((name, other_name), (other_name, name)):
+        _check_rows(
+            engine,
+            metric_names=(metric_name,),
+            group_by_names=("metric_time__day", group_by_name),
+            where_constraints=(f"{{{{ Entity('{filter_name}') }}}} = 'c1'",),
+            expected_columns=("metric_time__day", group_by_name, metric_name),
+            expected_rows=((datetime(2020, 1, 1), "c1", 1),),
+        )
+
+
+def test_filter_of_another_role_on_filled_dates(engine_factory: _EngineFactory) -> None:
+    """The region of the buyer isn't another name for the one of the seller, so it doesn't change the groups."""
+    filled_yaml = """
+---
+metric:
+  name: filled_sales
+  type: simple
+  type_params: {measure: {name: sale_count, fill_nulls_with: 0, join_to_timespine: true}}
+"""
+    _check_rows(
+        engine_factory.create(_no_default_paths("account"), extra_yaml=_TICKETS_YAML + _ACCOUNTS_YAML + filled_yaml),
+        metric_names=("filled_sales",),
+        group_by_names=("metric_time__day", "seller__customer__region"),
+        where_constraints=(
+            "{{ Entity('buyer__customer__region') }} IS NOT NULL",
+            "{{ TimeDimension('metric_time', 'day') }} = '2020-01-01'",
+        ),
+        expected_columns=("metric_time__day", "seller__customer__region", "filled_sales"),
+        expected_rows=((datetime(2020, 1, 1), "east", 2),),
+    )
+
+
+def test_filled_metric_in_filter(engine_factory: _EngineFactory) -> None:
+    """There are no dates to fill without a date in the query. Only the US customer has a refund."""
+    for entity_name in ("customer", "order__customer"):
+        _check_rows(
+            engine_factory.create(_by("events", "order"), extra_yaml=_FILLED_EVENTS_YAML),
+            metric_names=("customer_count",),
+            group_by_names=("customer",),
+            where_constraints=(f"{{{{ Metric('refunded_us', group_by=['{entity_name}']) }}}} > 0",),
+            expected_columns=("customer", "customer_count"),
+            expected_rows=(("c1", 1),),
+        )

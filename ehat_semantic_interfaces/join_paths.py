@@ -20,6 +20,15 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
+class JoinedModels:
+    """The names of semantic models that are joined one after the other, e.g. `(events, orders, customers)`."""
+
+    model_names: Tuple[str, ...]
+    # The ones that were joined through a role. That's another row, so those can be joined again.
+    model_names_with_role: FrozenSet[str] = frozenset()
+
+
+@dataclass(frozen=True)
 class JoinPlace:
     """Where the next entity of a join path is looked up.
 
@@ -27,9 +36,22 @@ class JoinPlace:
     path, so a query can't tell them apart.
     """
 
-    model_names: Tuple[str, ...]
+    # How to get to each semantic model at this place.
+    joined_models: Tuple[JoinedModels, ...]
     # The `name` of the entity that the semantic models were joined by. It's the same row, so it doesn't lead anywhere else.
     joined_entity_name: Optional[str] = None
+    # The entities in the name so far, e.g. `{order, customer}`. An entity is never twice in a name.
+    entity_names: FrozenSet[str] = frozenset()
+
+    @staticmethod
+    def for_model(model_name: str) -> JoinPlace:
+        """Return the place without any joins."""
+        return JoinPlace(joined_models=(JoinedModels((model_name,)),))
+
+    @property
+    def model_names(self) -> Tuple[str, ...]:
+        """The semantic models at this place."""
+        return tuple(sorted({joined_models.model_names[-1] for joined_models in self.joined_models}))
 
 
 @dataclass(frozen=True)
@@ -102,17 +124,39 @@ class JoinPathLookup:
         )
         # The results are for a few hundred places at most, and they're the same for each query.
         self.find_steps = lru_cache(maxsize=None)(self._find_steps)
+        self.find_joined_models = lru_cache(maxsize=None)(self._find_joined_models)
 
     def get_models(self, place: JoinPlace) -> Sequence[SemanticModel]:  # noqa: D102
         return tuple(self._models[model_name] for model_name in place.model_names)
 
+    def _join(self, joined_models: JoinedModels, entity: Entity) -> Sequence[JoinedModels]:
+        """Return each way to join another semantic model by an entity of the last one.
+
+        The rules are the same as for the names in the semantic graph: the number of joins is limited, a semantic model is
+        only repeated through a role, and only one can have validity dimensions.
+        """
+        model_names = joined_models.model_names
+        if len(model_names) > MAX_JOIN_HOPS:
+            return ()
+        has_role = entity.role is not None
+        has_history = any(self._models[model_name].has_validity_dimensions for model_name in model_names)
+        return tuple(
+            JoinedModels(
+                model_names=model_names + (next_name,),
+                model_names_with_role=joined_models.model_names_with_role | ({next_name} if has_role else set()),
+            )
+            for next_name in self._joined_model_names[(model_names[-1], entity.reference.element_name)]
+            if (has_role or next_name not in model_names or next_name in joined_models.model_names_with_role)
+            and not (has_history and self._models[next_name].has_validity_dimensions)
+        )
+
     def get_entities(self, place: JoinPlace) -> Sequence[Tuple[SemanticModel, Entity]]:
-        """Return the entities at the place, without the one that was used to get there."""
+        """Return the entities at the place, without the ones that were used to get there."""
         return tuple(
             (model, entity)
             for model in self.get_models(place)
             for entity in model.entities
-            if entity.reference.element_name != place.joined_entity_name
+            if entity.reference.element_name not in {place.joined_entity_name, *place.entity_names}
         )
 
     def has_entity(self, place: JoinPlace, entity_name: str) -> bool:  # noqa: D102
@@ -120,16 +164,23 @@ class JoinPathLookup:
 
     def get_next_place(self, place: JoinPlace, entity_name: str) -> Optional[JoinPlace]:
         """Return the place after joining by the entity, or None if there is nothing to join."""
+        if entity_name in {place.joined_entity_name, *place.entity_names}:
+            return None
         joined_entity_names: Set[str] = set()
-        model_names: Set[str] = set()
-        for model, entity in self.get_entities(place):
-            if entity.reference.element_name == entity_name:
-                joined_entity_names.add(entity.name)
-                model_names.update(self._joined_model_names[(model.name, entity_name)])
-        if not model_names and self._entities_without_need_for_model.isdisjoint(joined_entity_names):
+        next_joined_models: List[JoinedModels] = []
+        for joined_models in place.joined_models:
+            for entity in self._models[joined_models.model_names[-1]].entities:
+                if entity_name == entity.reference.element_name:
+                    joined_entity_names.add(entity.name)
+                    next_joined_models.extend(self._join(joined_models, entity))
+        if not next_joined_models and self._entities_without_need_for_model.isdisjoint(joined_entity_names):
             return None
         # A name is only a role of one entity, which is checked by another validation rule.
-        return JoinPlace(model_names=tuple(sorted(model_names)), joined_entity_name=min(joined_entity_names))
+        return JoinPlace(
+            joined_models=tuple(dict.fromkeys(next_joined_models)),
+            joined_entity_name=min(joined_entity_names),
+            entity_names=place.entity_names | {entity_name},
+        )
 
     @staticmethod
     def _leads_to_same_entity(model: SemanticModel, entity: Entity) -> bool:
@@ -139,40 +190,52 @@ class JoinPathLookup:
             for other_entity in model.entities
         )
 
+    def _find_joined_models(
+        self, model_name: str, entity_names: Tuple[str, ...], is_joined_by_role: bool = False
+    ) -> FrozenSet[Tuple[str, ...]]:
+        """Return the semantic models that a name can join, e.g. `{(events, orders, customers)}` for `(order, customer)`.
+
+        With `is_joined_by_role`, the first one can be joined again, e.g. `customers` in `buyer__account__customer__tier`.
+        """
+        model_names_with_role = frozenset((model_name,) if is_joined_by_role else ())
+        paths: Sequence[JoinedModels] = (JoinedModels((model_name,), model_names_with_role),)
+        for entity_name in entity_names:
+            paths = tuple(
+                next_path
+                for path in paths
+                for entity in self._models[path.model_names[-1]].entities
+                if entity.reference.element_name == entity_name
+                for next_path in self._join(path, entity)
+            )
+        return frozenset(path.model_names for path in paths)
+
     def _find_steps(self, place: JoinPlace) -> Mapping[str, FrozenSet[str]]:
-        """Return the entities at the place that lead to each other entity, with at most `MAX_JOIN_HOPS` joins.
+        """Return the entities at the place that lead to each other entity, with at most `MAX_JOIN_HOPS` joins in total.
 
         e.g. `{"customer": {"order", "subscription"}}`. This also has the entities that are at the place, such as `order`
         itself, when another one leads to it as well.
         """
         target_to_steps: Dict[str, Set[str]] = defaultdict(set)
 
-        def _visit(
-            model: SemanticModel, joined_entity_name: Optional[str], model_names: Set[str], path: Tuple[str, ...]
-        ) -> None:
+        def _visit(joined_models: JoinedModels, joined_entity_name: Optional[str], path: Tuple[str, ...]) -> None:
+            model = self._models[joined_models.model_names[-1]]
             for entity in model.entities:
                 entity_name = entity.reference.element_name
-                if entity_name == joined_entity_name or entity_name in path:
+                used_names = place.entity_names.union(path)
+                if entity_name == joined_entity_name or entity_name in used_names:
                     continue
                 same_entity = self._leads_to_same_entity(model, entity)
                 targets = {entity_name} if same_entity else {entity_name, entity.name}
-                for target in targets - set(path):
+                for target in targets - used_names:
                     # At the place itself, an entity only leads to something else if it's a role of it.
                     if path or target != entity_name:
                         target_to_steps[target].add(path[0] if path else entity_name)
-                if same_entity or len(path) == MAX_JOIN_HOPS:
-                    continue
-                for joined_model_name in self._joined_model_names[(model.name, entity_name)]:
-                    if joined_model_name not in model_names or entity.role is not None:
-                        _visit(
-                            model=self._models[joined_model_name],
-                            joined_entity_name=entity.name,
-                            model_names=model_names | {joined_model_name},
-                            path=path + (entity_name,),
-                        )
+                if not same_entity:
+                    for next_joined_models in self._join(joined_models, entity):
+                        _visit(next_joined_models, joined_entity_name=entity.name, path=path + (entity_name,))
 
-        for model in self.get_models(place):
-            _visit(model, place.joined_entity_name, {model.name}, ())
+        for first_models in place.joined_models:
+            _visit(first_models, place.joined_entity_name, ())
         return {target: frozenset(steps) for target, steps in target_to_steps.items()}
 
     def is_role(self, place: JoinPlace, step: str, target: str) -> bool:
@@ -231,8 +294,7 @@ class JoinPathLookup:
             if self.is_role(place, step, target):
                 return JoinPathWalk(tuple(path), tuple(places), is_complete=True)
             next_place = self.get_next_place(place, step)
-            # The last entity doesn't need a join, as its key is in the previous semantic model.
-            if next_place is None or len(path) > MAX_JOIN_HOPS:
+            if next_place is None:
                 return JoinPathWalk(tuple(path), tuple(places), is_complete=False)
             places.append(next_place)
             default_paths = {}
@@ -250,13 +312,27 @@ class JoinPathLookup:
         That isn't the case for another name of the same key. e.g. in `orders`, `order__customer` is the same as `customer`, and
         `buyer__customer` is the same as `buyer`.
         """
-        place = JoinPlace((model_name,))
+        place = JoinPlace.for_model(model_name)
         for entity_name in full_name[:-1]:
             next_place = self.get_next_place(place, entity_name)
             if next_place is None:
                 return False
             place = next_place
         return self.has_entity(place, full_name[-1]) or self._has_dimension(place, full_name[-1])
+
+    def find_column_name(self, model_name: str, full_name: Tuple[str, ...]) -> Tuple[str, ...]:
+        """Return the same name for each name of a column that the semantic model itself has.
+
+        e.g. in `orders`, `(customer,)` for `(order, customer)`, as that's the order of the same row.
+        """
+        model = self._models[model_name]
+        own_key_names = {
+            model.primary_entity,
+            *(entity.reference.element_name for entity in model.entities if entity.type is not EntityType.FOREIGN),
+        }
+        while len(full_name) > 1 and full_name[0] in own_key_names and not self.is_join_path(model_name, full_name):
+            full_name = full_name[1:]
+        return full_name
 
     def _has_dimension(self, place: JoinPlace, element_name: str) -> bool:
         names = (place.joined_entity_name, element_name)
@@ -274,7 +350,7 @@ class JoinPathLookup:
         e.g. `(order, customer, country)` for the entity `customer` and the element `country`. The element can be an entity as
         well. Only the start of a name can be left out, so `order__region` isn't short for `order__customer__region`.
         """
-        place: Optional[JoinPlace] = JoinPlace((model_name,))
+        place: Optional[JoinPlace] = JoinPlace.for_model(model_name)
         full_name: Tuple[str, ...] = ()
         for entity_name in entity_names:
             path = self.find_path(place, entity_name, default_paths) if place is not None else None

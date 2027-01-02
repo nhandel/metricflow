@@ -29,7 +29,6 @@ from ehat.dataflow.nodes.join_to_base import JoinDescription, JoinOnEntitiesNode
 from ehat.dataflow.nodes.metric_time_transform import MetricTimeDimensionTransformNode
 from ehat.dataflow.nodes.where_filter import WhereFilterNode
 from ehat.plan_conversion.to_sql_plan.dataflow_to_subquery import DataflowNodeToSqlSubqueryVisitor
-from ehat.validation.dataflow_join_validator import JoinDataflowOutputValidator
 from ehat_semantic_interfaces.entity_joins import MAX_JOIN_HOPS
 from ehat_semantic_interfaces.enum_extension import assert_values_exhausted
 from ehat_semantic_interfaces.references import (
@@ -354,7 +353,6 @@ class PreJoinNodeProcessor:
         self._node_data_set_resolver = node_data_set_resolver
         self._partition_resolver = PartitionJoinResolver(semantic_model_lookup)
         self._semantic_model_lookup = semantic_model_lookup
-        self._join_evaluator = JoinDataflowOutputValidator(semantic_model_lookup)
 
     def apply_matching_filter_predicates(
         self,
@@ -498,9 +496,22 @@ class PreJoinNodeProcessor:
                 f"Multi-hop joins with more than {MAX_JOIN_HOPS} entity links not yet supported. "
                 f"Got: {desired_linkable_spec}"
             )
-        if len(desired_linkable_spec.entity_links) != 2:
+        if len(desired_linkable_spec.entity_links) < 2:
             return ()
+        # The node after the first one has the rest of the name, e.g. `customer__region__manager`. That's joined already.
+        if len(desired_linkable_spec.entity_links) > 2:
+            second_nodes: Sequence[DataflowPlanNode] = tuple(
+                candidate.node_with_multi_hop_elements
+                for candidate in self._get_candidates_nodes_for_multi_hop(
+                    desired_linkable_spec.without_first_entity_link, nodes, join_type
+                )
+            )
+        else:
+            second_nodes = nodes
 
+        entity_names_after_first = tuple(
+            entity_link.element_name for entity_link in desired_linkable_spec.entity_links[1:]
+        )
         multi_hop_join_candidates: List[MultiHopJoinCandidate] = []
         logger.debug(LazyFormat(lambda: f"Creating nodes for {desired_linkable_spec}"))
 
@@ -528,17 +539,22 @@ class PreJoinNodeProcessor:
                 entity_in_first_node
             )
 
-            for second_node_that_could_be_joined in nodes:
+            for second_node_that_could_be_joined in second_nodes:
                 if not self._get_entity_in_node(
                     node=second_node_that_could_be_joined, entity_reference=entity_reference_in_second_node
                 ):
                     continue
 
-                # Avoid loops between the same semantic models. With a role, it's another row of the same table. e.g. the
-                # `manager` of an `employee`.
-                if (
-                    second_node_that_could_be_joined.node_id == first_node_that_could_be_joined.node_id
-                    and entity_reference_in_second_node == desired_linkable_spec.entity_links[1]
+                # e.g. not the same table again, except with a role such as the `manager` of an `employee`.
+                model_names = (
+                    first_node_that_could_be_joined.joined_model_names
+                    + second_node_that_could_be_joined.joined_model_names
+                )
+                if model_names not in self._semantic_model_lookup.join_path_lookup.find_joined_models(
+                    # It isn't known here how the first node is joined. The names with a role are checked when it is.
+                    model_names[0],
+                    entity_names_after_first,
+                    is_joined_by_role=True,
                 ):
                     continue
 
@@ -553,18 +569,6 @@ class PreJoinNodeProcessor:
                 )
 
                 if desired_linkable_spec.element_name not in element_names_in_data_set:
-                    continue
-
-                # The first and second nodes are joined by this entity
-                entity_reference_to_join_first_and_second_nodes = desired_linkable_spec.entity_links[1]
-
-                if not self._join_evaluator.is_valid_instance_set_join(
-                    left_instance_set=data_set_of_first_node_that_could_be_joined.instance_set,
-                    right_instance_set=data_set_of_second_node_that_can_be_joined.instance_set,
-                    on_entity_reference=entity_reference_to_join_first_and_second_nodes,
-                    right_node_is_aggregated_to_entity=second_node_that_could_be_joined.aggregated_to_elements
-                    == {entity_reference_to_join_first_and_second_nodes},
-                ):
                     continue
 
                 # Remove simple-metric inputs from the joined node.

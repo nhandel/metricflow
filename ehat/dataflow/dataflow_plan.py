@@ -7,7 +7,7 @@ import logging
 import typing
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import FrozenSet, List, Optional, Sequence, Set, Type, TypeVar
+from typing import FrozenSet, List, Optional, Sequence, Set, Tuple, Type, TypeVar
 
 from ehat_semantics.dag.ehat_dag import DagId, DagNode, EhatDag
 from ehat_semantics.dag.id_prefix import StaticIdPrefix
@@ -91,6 +91,18 @@ class DataflowPlanNode(DagNode["DataflowPlanNode"], Visitable, ABC):
             raise NotImplementedError
 
         return self.node_id < other.node_id
+
+    @property
+    def joined_model_names(self) -> Tuple[str, ...]:
+        """The names of the semantic models that the node reads. They're in the order of the joins if there are no filters."""
+        return tuple(reference.semantic_model_name for reference in self._input_semantic_models) + tuple(
+            model_name for node in self.parent_nodes for model_name in node.joined_model_names
+        )
+
+    @property
+    def joins_by_later_partition(self) -> bool:
+        """Whether the node has a join with `JoinDescription.has_partition_further_along`."""
+        return any(node.joins_by_later_partition for node in self.parent_nodes)
 
 
 class DataflowPlan(EhatDag[DataflowPlanNode]):

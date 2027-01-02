@@ -46,6 +46,8 @@ class AttributeRecipeStep(HasDisplayedProperty, Comparable):
     # Set if the model is joined through an entity with a role. e.g. the `manager` of an employee. That's another row, so
     # the model can already be in the path.
     set_joined_by_role: Optional[bool] = None
+    # Set if the joined model has validity dimensions. Only one of those can be in a path.
+    set_joined_history: Optional[bool] = None
     add_entity_link: Optional[str] = None
     # This step can't be right after one of these entity links, as it leads to something that already has a shorter name.
     deny_after_entity_links: Optional[AnyLengthTuple[str]] = None
@@ -70,6 +72,7 @@ class AttributeRecipeStep(HasDisplayedProperty, Comparable):
             self.add_properties,
             self.add_model_join,
             self.set_joined_by_role,
+            self.set_joined_history,
             self.set_source_time_grain.value if self.set_source_time_grain is not None else None,
             self.set_element_type,
             self.add_entity_link,
@@ -94,6 +97,8 @@ class AttributeRecipeStep(HasDisplayedProperty, Comparable):
             properties.append(DisplayedProperty("add_model_join", self.add_model_join.model_name))
         if self.set_joined_by_role is not None:
             properties.append(DisplayedProperty("set_joined_by_role", self.set_joined_by_role))
+        if self.set_joined_history is not None:
+            properties.append(DisplayedProperty("set_joined_history", self.set_joined_history))
         if self.set_source_time_grain is not None:
             properties.append(DisplayedProperty("set_min_grain", self.set_source_time_grain.name))
         if self.set_element_type is not None:

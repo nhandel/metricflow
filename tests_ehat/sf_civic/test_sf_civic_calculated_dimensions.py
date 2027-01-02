@@ -671,7 +671,7 @@ def test_invalid_top_level_dimension(
         ({"metrics": ["parking_revenue_month_start"]}, "as it uses `parking_revenue_usd` with an `offset_to_grain`"),
         # The area is a total of all days.
         ({"metrics": ["crashes_per_sq_mile"]}, "`crashes_per_sq_mile` uses `neighborhood_area_sq_miles`."),
-        ({"metrics": ["edge_event_count"]}, "There is no path from `edge_event_count` to `neighborhood` in 2 joins."),
+        ({"metrics": ["edge_event_count"]}, "There is no path from `edge_event_count` to `neighborhood` in 3 joins."),
         (
             {"metrics": ["bart_hourly_selected_pair_trips"]},
             "`bart_hourly_selected_pair_trips` has no default path to `neighborhood`",
@@ -753,7 +753,7 @@ def test_missing_default_path_of_metric(sf_civic_manifest: PydanticSemanticManif
     assert messages == [
         "The dimension `some_value` isn't valid. `issuances` has no default path to `neighborhood`. These entities lead to it. In "
         "semantic model `permit_issuance_events`: `parcel`, `permit` (default). After `permit`: `geo`, `parcel`, with "
-        "`no_default_path_to` in `building_permits`. It needs one default path with at most 2 joins. Set it with "
+        "`no_default_path_to` in `building_permits`. It needs one default path with at most 3 joins. Set it with "
         "`default_path_to` in a semantic model, or with `default_paths` in the metric."
     ]
 

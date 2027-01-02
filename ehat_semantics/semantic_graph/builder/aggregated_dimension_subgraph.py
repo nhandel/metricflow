@@ -99,6 +99,8 @@ class AggregatedDimensionSubgraphGenerator(SemanticSubgraphGenerator):
                         # As with a role, it's not the same row if it's the same semantic model. e.g. for an order, the date
                         # of the customer's first order.
                         joined_by_role=True,
+                        # Such a semantic model can't have a `measure` for a dimension, see `AggregatedDimensionRule`.
+                        is_history=False,
                     )
                 )
         return rows_nodes

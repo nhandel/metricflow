@@ -125,7 +125,7 @@ class AttributeRecipeWriterWeightFunction(
             return None
 
         # Don't allow joining a semantic model multiple times.
-        if AttributeRecipeWriterWeightFunction.repeated_model_join(current_recipe, next_edge_step, next_node_step):
+        if AttributeRecipeWriterWeightFunction.is_unsupported_join(current_recipe, next_edge_step, next_node_step):
             if self._verbose_debug_logs:
                 logger.debug(
                     LazyFormat(
@@ -300,12 +300,12 @@ class AttributeRecipeWriterWeightFunction(
         )
 
     @staticmethod
-    def repeated_model_join(
+    def is_unsupported_join(
         recipe: AttributeRecipe,
         step: AttributeRecipeStep,
         other_step: AttributeRecipeStep,
     ) -> bool:
-        """Return true if the recipe + steps would repeat a semantic model in the join without the use of a role."""
+        """Return true if this would repeat a semantic model without a role, or join a second one with validity dimensions."""
         edge_add_model_join = step.add_model_join
         node_add_model_join = other_step.add_model_join
         if edge_add_model_join is None and node_add_model_join is None:
@@ -319,9 +319,12 @@ class AttributeRecipeWriterWeightFunction(
             return True
 
         return any(
-            added_step.add_model_join in recipe.joined_model_ids
-            and not added_step.set_joined_by_role
-            and added_step.add_model_join not in recipe.model_ids_joined_by_role
+            (recipe.joined_history and added_step.set_joined_history)
+            or (
+                added_step.add_model_join in recipe.joined_model_ids
+                and not added_step.set_joined_by_role
+                and added_step.add_model_join not in recipe.model_ids_joined_by_role
+            )
             for added_step in (step, other_step)
             if added_step.add_model_join is not None
         )

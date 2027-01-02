@@ -45,6 +45,11 @@ class EntityJoinSubgraphGenerator(SemanticSubgraphGenerator):
         super().__init__(manifest_object_lookup)
         self._verbose_debug_logs = True
         self._join_lookup = SemanticModelJoinLookup(manifest_object_lookup)
+        self._history_model_names = {
+            lookup.semantic_model.name
+            for lookup in manifest_object_lookup.model_object_lookups
+            if lookup.semantic_model.has_validity_dimensions
+        }
 
     @override
     def add_edges_for_manifest(self, edge_list: list[SemanticGraphEdge]) -> None:
@@ -86,6 +91,7 @@ class EntityJoinSubgraphGenerator(SemanticSubgraphGenerator):
                         head_node=right_entity_node,
                         right_model_id=right_model_id,
                         joined_by_role=joined_by_role,
+                        is_history=right_model_id.model_name in self._history_model_names,
                     )
                 )
                 # Add an edge from the local-model node to the configured-entity node.
@@ -95,6 +101,7 @@ class EntityJoinSubgraphGenerator(SemanticSubgraphGenerator):
                         head_node=right_entity_node,
                         right_model_id=right_model_id,
                         joined_by_role=joined_by_role,
+                        is_history=right_model_id.model_name in self._history_model_names,
                     )
                 )
                 # The loop below adds the edge to the right model for the entities that are defined in that model. If the

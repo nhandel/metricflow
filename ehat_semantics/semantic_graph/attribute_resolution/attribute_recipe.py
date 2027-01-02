@@ -34,6 +34,8 @@ class AttributeRecipe:
     joined_model_ids: AnyLengthTuple[SemanticModelId] = ()
     # The subset of the above that is joined through an entity with a role.
     model_ids_joined_by_role: AnyLengthTuple[SemanticModelId] = ()
+    # Whether one of the joined models has validity dimensions.
+    joined_history: bool = False
     element_properties: FrozenOrderedSet[GroupByItemProperty] = FrozenOrderedSet()
     entity_link_names: AnyLengthTuple[str] = ()
 
@@ -73,6 +75,7 @@ class AttributeRecipe:
             indexed_dunder_name=dunder_name_elements,
             joined_model_ids=models_in_join,
             model_ids_joined_by_role=models_in_join if initial_step.set_joined_by_role else (),
+            joined_history=initial_step.set_joined_history or False,
             element_properties=FrozenOrderedSet(initial_step.add_properties or ()),
             element_type=initial_step.set_element_type,
             entity_link_names=entity_link_names,
@@ -113,6 +116,7 @@ class AttributeRecipe:
             indexed_dunder_name=dundered_name_elements,
             joined_model_ids=models_in_join,
             model_ids_joined_by_role=self._get_model_ids_joined_by_role(recipe_step),
+            joined_history=self.joined_history or recipe_step.set_joined_history or False,
             element_properties=self.element_properties.union(recipe_step.add_properties)
             if recipe_step.add_properties is not None
             else self.element_properties,
@@ -143,6 +147,7 @@ class AttributeRecipe:
             indexed_dunder_name=dundered_name_elements,
             joined_model_ids=models_in_join,
             model_ids_joined_by_role=self._get_model_ids_joined_by_role(recipe_step),
+            joined_history=self.joined_history or recipe_step.set_joined_history or False,
             element_properties=FrozenOrderedSet(recipe_step.add_properties).union(self.element_properties)
             if recipe_step.add_properties is not None
             else self.element_properties,

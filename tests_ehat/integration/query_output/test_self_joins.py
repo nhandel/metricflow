@@ -222,6 +222,13 @@ def _check_rows(
             (("Ann", 3), ("Cy", 12), (None, 16)),
             id="through_another_table",
         ),
+        # From a deal, that's three joins, and the last one is to the table of the first one.
+        pytest.param(
+            ("deal_total",),
+            ("employee__department__head__full_name",),
+            (("Ann", 3), ("Cy", 12), (None, 16)),
+            id="three_joins",
+        ),
         pytest.param(
             ("headcount", "deal_total"),
             ("employee__region",),
@@ -326,6 +333,14 @@ def test_group_by(  # noqa: D103
             (("Ann", 1), ("Bob", 2)),
             id="metric_by_entity_after_two_self_joins",
         ),
+        # From a deal, that's three joins. Only the deal of Dee has a mentor there, which is Bob, who is in Sales.
+        pytest.param(
+            "payroll",
+            "employee__full_name",
+            "{{ Metric('deal_total', group_by=['employee__manager__mentor__department']) }} > 1",
+            (("Ann", 1), ("Bob", 2)),
+            id="metric_by_entity_after_three_joins",
+        ),
     ),
 )
 def test_filter(  # noqa: D103
@@ -362,8 +377,10 @@ def test_default_path_to_role(
 ) -> None:
     """A deal has an owner and an approver, and both of those have a manager."""
     metric_names, group_by_names = ("deal_total",), ("manager__full_name",)
-    with pytest.raises(InvalidQueryException, match="'approver__manager__full_name', 'employee__manager__full_name'"):
+    with pytest.raises(InvalidQueryException) as exception_info:
         self_join_engine.query(EhatQueryRequest.create(metric_names=metric_names, group_by_names=group_by_names))
+    for name in ("approver", "approver__mentor", "employee", "employee__mentor"):
+        assert f"'{name}__manager__full_name'" in str(exception_info.value)
 
     yaml = _YAML.replace("[department, head, manager, mentor]", "[department, head, mentor]")
     for entity, expected_rows in (

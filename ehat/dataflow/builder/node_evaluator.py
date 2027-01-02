@@ -47,7 +47,6 @@ from ehat.plan_conversion.to_sql_plan.dataflow_to_subquery import DataflowNodeTo
 from ehat_semantic_interfaces.naming.keywords import METRIC_TIME_ELEMENT_NAME
 from ehat_semantic_interfaces.references import (
     EntityReference,
-    SemanticModelElementReference,
     SemanticModelReference,
 )
 
@@ -216,11 +215,57 @@ class NodeEvaluatorForLinkableInstances:
         assert len(entity_instance.defined_from) == 1, f"Did not get exactly 1 defined_from in {entity_instance}"
         return self._semantic_model_lookup.get_joined_entity_reference(entity_instance.defined_from[0])
 
-    def _has_role(self, semantic_model_reference: SemanticModelReference, entity_reference: EntityReference) -> bool:
-        entity = self._semantic_model_lookup.get_entity_in_semantic_model(
-            SemanticModelElementReference.create_from_references(semantic_model_reference, entity_reference)
+    def _joins_same_models(
+        self,
+        left_model_reference: SemanticModelReference,
+        needed_linkable_spec: LinkableInstanceSpec,
+        right_node: DataflowPlanNode,
+        right_node_instance_set: InstanceSet,
+        needs_all_models: bool,
+    ) -> bool:
+        """Return whether the name goes through the tables of the right node in that order, and has its value from the last.
+
+        e.g. for `rider__account__country`, don't use the country in `riders`, even if that table has an `account`.
+        """
+        right_model_names = right_node.joined_model_names
+        entity_names = tuple(entity_link.element_name for entity_link in needed_linkable_spec.entity_links)
+        is_aggregated = needed_linkable_spec in self._aggregated_dimension_specs
+        if is_aggregated:
+            # The table with the key already has the value. e.g. orders have `customer__first_order_at`.
+            entity_names = entity_names[:-1]
+        if needs_all_models and len(entity_names) != len(right_model_names):
+            return False
+        model_names = (left_model_reference.semantic_model_name,) + right_model_names[: len(entity_names)]
+        if model_names not in self._semantic_model_lookup.join_path_lookup.find_joined_models(
+            left_model_reference.semantic_model_name, entity_names
+        ):
+            return False
+        return is_aggregated or any(
+            instance.spec == needed_linkable_spec.without_first_entity_link
+            and instance.origin_semantic_model_reference.semantic_model_name == model_names[-1]
+            for instance in (
+                right_node_instance_set.dimension_instances
+                + right_node_instance_set.time_dimension_instances
+                + right_node_instance_set.entity_instances
+            )
         )
-        return entity is not None and entity.name != entity.reference.element_name
+
+    def _can_mix_partitions(
+        self, right_node: DataflowPlanNode, partition_specs: Sequence[LinkableInstanceSpec]
+    ) -> bool:
+        """Return whether two joins to the first tables of the right node can find different rows for the same ID.
+
+        e.g. if there is a row of a customer for each day, but the left node has no such date. Then the country would be from
+        one day, and the region from another.
+        """
+        # Only the first table with a partition is joined by it here. The next ones with the same partition are joined to it.
+        joined_partition_names = {spec.element_name for spec in partition_specs}
+        semantic_models = self._semantic_model_lookup.model_reference_to_model
+        return any(
+            partition.name not in joined_partition_names
+            for model_name in right_node.joined_model_names[:-1]
+            for partition in semantic_models[SemanticModelReference(model_name)].partitions
+        )
 
     def _find_entity_pairs(
         self, left_node_instance_set: InstanceSet, right_node_instance_set: InstanceSet, right_node: DataflowPlanNode
@@ -293,16 +338,43 @@ class NodeEvaluatorForLinkableInstances:
                 )
                 continue
 
+            entity_pairs = self._find_entity_pairs(
+                left_node_instance_set=left_node_instance_set,
+                right_node_instance_set=data_set_in_right_node.instance_set,
+                right_node=right_node,
+            )
+            if len(entity_pairs) == 0:
+                continue
+
             validity_window_join_description = CreateValidityWindowJoinDescription(
                 self._semantic_model_lookup
             ).transform(instance_set=data_set_in_right_node.instance_set)
-            # The right node can be a table with an SCD table already joined to it. Its rows then only match while the SCD
-            # row is valid, so only use it for elements reached through the SCD table. e.g. for `listing__city` and
-            # `listing__lux_listing__is_lux`, get the city from a separate join so that it's kept without a valid row.
             validity_window_entity_links = (
                 validity_window_join_description.window_start_dimension.entity_links
                 if validity_window_join_description is not None
                 else ()
+            )
+
+            join_on_partition_dimensions = self._partition_resolver.resolve_partition_dimension_joins(
+                left_node_spec_set=left_node_spec_set,
+                node_to_join_spec_set=spec_set_in_right_node,
+            )
+            join_on_partition_time_dimensions = self._partition_resolver.resolve_partition_time_dimension_joins(
+                left_node_spec_set=left_node_spec_set,
+                node_to_join_spec_set=spec_set_in_right_node,
+            )
+            # A condition on a table further along removes the whole row if there is no match, including the values of the
+            # tables before it. Then, only use the node for names that go through all of its tables. e.g. for `listing__city`
+            # and `listing__lux_listing__is_lux`, get the city from a separate join so that it's kept without a valid row.
+            partition_specs: Sequence[LinkableInstanceSpec] = (
+                *(join.node_to_join_dimension_spec for join in join_on_partition_dimensions),
+                *(join.node_to_join_time_dimension_spec for join in join_on_partition_time_dimensions),
+            )
+            has_partition_further_along = (
+                any(spec.entity_links for spec in partition_specs) or right_node.joins_by_later_partition
+            )
+            needs_all_models = len(validity_window_entity_links) > 0 or (
+                has_partition_further_along and not self._can_mix_partitions(right_node, partition_specs)
             )
 
             # For each unlinked entity in the data set, create a candidate for joining.
@@ -314,11 +386,7 @@ class NodeEvaluatorForLinkableInstances:
                 entity_instance_in_left_node,
                 entity_instance_in_right_node,
                 entity_spec_matches_aggregated_specs,
-            ) in self._find_entity_pairs(
-                left_node_instance_set=left_node_instance_set,
-                right_node_instance_set=data_set_in_right_node.instance_set,
-                right_node=right_node,
-            ):
+            ) in entity_pairs:
                 entity_spec_in_right_node = entity_instance_in_right_node.spec
                 left_model_reference = (
                     entity_instance_in_left_node.origin_semantic_model_reference.semantic_model_reference
@@ -345,38 +413,12 @@ class NodeEvaluatorForLinkableInstances:
 
                 entity_reference_in_left_node = entity_instance_in_left_node.spec.reference
                 entity_reference_in_right_node = entity_spec_in_right_node.reference
-                instance_set_in_right_node = data_set_in_right_node.instance_set
-                specs_from_other_models = {
-                    instance.spec
-                    for instance in (
-                        instance_set_in_right_node.dimension_instances
-                        + instance_set_in_right_node.time_dimension_instances
-                        + instance_set_in_right_node.entity_instances
-                    )
-                    if instance.origin_semantic_model_reference.semantic_model_reference
-                    not in (left_model_reference, right_model_reference)
-                }
-
                 satisfiable_linkable_specs = []
                 for needed_linkable_spec in needed_linkable_specs:
                     if len(needed_linkable_spec.entity_links) == 0:
                         assert (
                             needed_linkable_spec.element_name == METRIC_TIME_ELEMENT_NAME
                         ), "Only metric_time should have 0 entity links."
-                        continue
-
-                    # With 2 links, the element is in a table that is joined through this one. e.g. for
-                    # `rider__account__country`, don't use the country in `riders`, even if that table has an `account`.
-                    if (
-                        len(needed_linkable_spec.entity_links) > 1
-                        and not entity_spec_matches_aggregated_specs
-                        and needed_linkable_spec.without_first_entity_link not in specs_from_other_models
-                        # A role is never used for elements of the same row, so it's from the joined table.
-                        and not self._has_role(right_model_reference, needed_linkable_spec.entity_links[1])
-                        # It can be calculated from the same table, e.g. `order__customer__first_order_at` from orders. The name
-                        # has only one definition.
-                        and needed_linkable_spec not in self._aggregated_dimension_specs
-                    ):
                         continue
 
                     # If the entity in the data set matches the link, then it can be used for joins. For example,
@@ -401,28 +443,25 @@ class NodeEvaluatorForLinkableInstances:
                     needed_linkable_spec_in_node = (
                         needed_linkable_spec.without_first_entity_link in linkable_specs_in_right_node
                     )
-                    needed_linkable_spec_uses_validity_window = (
-                        needed_linkable_spec.entity_links[1 : len(validity_window_entity_links) + 1]
-                        == validity_window_entity_links
-                    )
                     if (
                         required_entity_matches_data_set_entity
                         and needed_linkable_spec_in_node
-                        and needed_linkable_spec_uses_validity_window
+                        and (
+                            entity_spec_matches_aggregated_specs
+                            or self._joins_same_models(
+                                left_model_reference,
+                                needed_linkable_spec,
+                                right_node,
+                                data_set_in_right_node.instance_set,
+                                needs_all_models,
+                            )
+                        )
                     ):
                         satisfiable_linkable_specs.append(needed_linkable_spec)
 
                 # If this node can satisfy some linkable specs, it could be useful to join on, so add it to the
                 # candidate list.
                 if len(satisfiable_linkable_specs) > 0:
-                    join_on_partition_dimensions = self._partition_resolver.resolve_partition_dimension_joins(
-                        left_node_spec_set=left_node_spec_set,
-                        node_to_join_spec_set=data_set_in_right_node.instance_set.spec_set,
-                    )
-                    join_on_partition_time_dimensions = self._partition_resolver.resolve_partition_time_dimension_joins(
-                        left_node_spec_set=left_node_spec_set,
-                        node_to_join_spec_set=data_set_in_right_node.instance_set.spec_set,
-                    )
                     candidates_for_join.append(
                         JoinLinkableInstancesRecipe(
                             node_to_join=right_node,
