@@ -94,7 +94,7 @@ semantic_model:
     - {name: tag_count, expr: "1", agg: sum, create_metric: true}
     - {name: tag_rows, expr: tag_id, agg: count, create_metric: true}
     - {name: tag_names, expr: tag_name, agg: count_distinct, create_metric: true}
-    - {name: gift_tags, expr: "tag_name = 'gift'", agg: sum_boolean, create_metric: true}
+    - {name: gift_tags, expr: "CASE WHEN tag_name = 'gift' THEN 1 ELSE 0 END", agg: sum, create_metric: true}
     - {name: total_weight, expr: weight, agg: sum, create_metric: true}
     - {name: average_weight, expr: weight, agg: average, create_metric: true}
     - {name: lowest_weight, expr: weight, agg: min, create_metric: true}

@@ -38,7 +38,7 @@ saved_queries:
         - "{{ Entity('tenant') }} = 'tenant_sf_central'"
 
   - name: sq_mf_cov_advanced_metrics_filtered
-    description: "Median, sum_boolean, nested derived and filtered ratio metrics in Q1 2025 and Q3 2026."
+    description: "Median, sum of a condition, nested derived and filtered ratio metrics in Q1 2025 and Q3 2026."
     query_params:
       metrics:
         - median_fire_response_seconds

@@ -358,12 +358,12 @@ class MeasureAggregationRule(SemanticManifestValidationRule[SemanticManifestT], 
             cumulative_params = metric.type_params.cumulative_type_params
             metric_input = cumulative_params.metric if cumulative_params is not None else None
             input_metric = name_to_metric.get(metric_input.name, metric) if metric_input is not None else metric
-            one_row_agg = MeasureAggregationRule._find_one_row_aggregation(
+            limited_agg = MeasureAggregationRule._find_limited_aggregation(
                 input_metric, MeasureAggregationRule._get_measures(input_metric, reference_to_measure)
             )
             problems = [*MeasureAggregationRule._find_problems_with_metric(metric, measures, name_to_model)]
-            if one_row_agg is not None:
-                problems.extend(MeasureAggregationRule._find_problems_with_one_row(metric, one_row_agg))
+            if limited_agg is not None:
+                problems.extend(MeasureAggregationRule._find_problems_with_limited_aggregation(metric, limited_agg))
             issues.extend(
                 ValidationError(
                     context=MetricContext(
@@ -405,24 +405,33 @@ class MeasureAggregationRule(SemanticManifestValidationRule[SemanticManifestT], 
         )
 
     @staticmethod
-    def _find_one_row_aggregation(
+    def _find_limited_aggregation(
         metric: Metric, measures: Sequence[Tuple[SemanticModel, Measure]]
     ) -> Optional[AggregationType]:
-        """Return `min_by` or `max_by` if the metric uses it."""
+        """Return `min_by`, `max_by` or `stddev` if the metric uses it."""
         aggregation_params = metric.type_params.metric_aggregation_params
         aggs = (aggregation_params.agg,) if aggregation_params is not None else tuple(x.agg for _, x in measures)
-        return next((agg for agg in aggs if agg.uses_one_row), None)
+        return next((agg for agg in aggs if agg.uses_one_row or agg is AggregationType.STDDEV), None)
 
     @staticmethod
-    def _find_problems_with_one_row(metric: Metric, agg: AggregationType) -> Iterable[str]:
-        """Check the settings that a metric can't have if it, or the metric that it reads, uses `min_by` or `max_by`."""
+    def _find_problems_with_limited_aggregation(metric: Metric, agg: AggregationType) -> Iterable[str]:
+        """Check the settings that a metric can't have if it, or the metric that it reads, uses such an aggregation."""
         input_measure = metric.type_params.measure
         if metric.type_params.fill_nulls_with is not None or (
             input_measure is not None and input_measure.fill_nulls_with is not None
         ):
-            yield f"isn't valid. `fill_nulls_with` isn't available for `{agg.value}`, as no row has that value."
+            reason = (
+                "no row has that value"
+                if agg.uses_one_row
+                else "there's no standard deviation for fewer than two values. 0 would say that all values are the same"
+            )
+            yield f"isn't valid. `fill_nulls_with` isn't available for `{agg.value}`, as {reason}."
         cumulative_params = metric.type_params.cumulative_type_params
-        if cumulative_params is not None and cumulative_params.period_agg is PeriodAggregation.AVERAGE:
+        if (
+            agg.uses_one_row
+            and cumulative_params is not None
+            and cumulative_params.period_agg is PeriodAggregation.AVERAGE
+        ):
             yield f"isn't valid. `period_agg: average` isn't available for `{agg.value}`."
 
     @staticmethod

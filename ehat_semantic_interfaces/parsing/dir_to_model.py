@@ -32,6 +32,7 @@ from ehat_semantic_interfaces.parsing.schemas import (
     saved_query_validator,
     semantic_model_validator,
 )
+from ehat_semantic_interfaces.parsing.sum_boolean import check_for_sum_boolean
 from ehat_semantic_interfaces.parsing.yaml_loader import (
     PARSING_CONTEXT_KEY,
     ParsingContext,
@@ -339,9 +340,11 @@ def parse_config_yaml(
 
             try:
                 if document_type == METRIC_TYPE:
+                    check_for_sum_boolean(object_cfg)
                     metric_validator.validate(config_document[document_type])
                     results.append(metric_class.parse_obj(object_cfg))
                 elif document_type == SEMANTIC_MODEL_TYPE:
+                    check_for_sum_boolean(object_cfg)
                     semantic_model_validator.validate(config_document[document_type])
                     sm = semantic_model_class.parse_obj(object_cfg)
                     # Combine configs according to the behavior documented here https://docs.getdbt.com/reference/configs-and-properties#combining-configs

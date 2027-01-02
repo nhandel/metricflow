@@ -152,9 +152,7 @@ class AggregatedDimensionRule(SemanticManifestValidationRule[SemanticManifestT],
         agg = measure.agg
         for setting in AggregatedDimensionRule._find_settings_for_metrics(measure):
             yield f"Measure `{measure.name}` has `{setting}`, which only works for metrics. Use another measure."
-        if agg is AggregationType.SUM_BOOLEAN:
-            yield f"Measure `{measure.name}` has `agg: sum_boolean`. Use a measure with `agg: count` and a `where` instead."
-        elif dimension.type is DimensionType.TIME and not (
+        if dimension.type is DimensionType.TIME and not (
             agg.uses_one_row or agg in (AggregationType.MIN, AggregationType.MAX)
         ):
             yield (
