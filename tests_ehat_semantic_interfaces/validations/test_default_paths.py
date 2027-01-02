@@ -279,6 +279,106 @@ def test_default_without_path_behind_it() -> None:
     assert _find_problems(_load(models, {"subscriptions": "[region]"})) == []
 
 
+# An event gets to the city through its order, either by the store where it was sold or the address it was sent to.
+_PLACES: Mapping[str, str] = {
+    "events": "[{name: event, type: primary}, {name: order, type: foreign}]",
+    "orders": "[{name: order, type: primary}, {name: store, type: foreign}, {name: address, type: foreign}]",
+    "subscriptions": "",
+    "customers": "",
+    "stores": "[{name: store, type: primary}, {name: city, type: foreign}]",
+    "addresses": "[{name: address, type: primary}, {name: city, type: foreign}]",
+}
+
+
+def test_split_after_one_join() -> None:
+    """An order gets to the city in two ways. This is the comparison for the tests below."""
+    (problem,) = _find_problems(_load(_PLACES))
+    assert "`orders` has multiple paths to `city`: through `address`, `store`" in problem
+
+
+@pytest.mark.parametrize(
+    "models",
+    (
+        # Two joins get to the area, but the city is only in the next semantic model.
+        pytest.param(
+            {
+                "addresses": "[{name: address, type: primary}, {name: area, type: foreign}]",
+                "areas": "[{name: area, type: primary}, {name: city, type: foreign}]",
+            },
+            id="too_many_joins",
+        ),
+        # The address leads back to the event, which has the city.
+        pytest.param(
+            {
+                "events": _PLACES["events"].replace("]", ", {name: city, type: foreign}]"),
+                "orders": "[{name: order, type: primary}, {name: store, type: foreign}, {name: event, type: foreign}]",
+            },
+            id="back_to_the_metric",
+        ),
+    ),
+)
+def test_split_that_no_query_gets_to(models: Mapping[str, str]) -> None:
+    """Only one of the two ways is possible from an event, so there is nothing to decide."""
+    assert _find_problems(_load({**_PLACES, **models})) == []
+
+
+@pytest.mark.parametrize(
+    "models",
+    (
+        pytest.param({}, id="only_orders"),
+        # These have the city of the order itself, which says nothing about the default in `orders`.
+        pytest.param(
+            {"parcels": "[{name: parcel, type: primary}, {name: order, type: unique}, {name: city, type: foreign}]"},
+            id="other_semantic_model_has_it",
+        ),
+    ),
+)
+def test_default_without_path_after_one_join(models: Mapping[str, str]) -> None:
+    """The default in `orders` is the store, but there it isn't clear which city it is."""
+    roles = "{name: city, role: $first, type: foreign}, {name: city, role: $second, type: foreign}"
+    models = {
+        **_PLACES,
+        "orders": _PLACES["orders"].replace("name: store,", "name: store, default_path_to: [city],"),
+        "stores": "[{name: store, type: primary}, "
+        + roles.replace("$first", "owner_city").replace("$second", "store_city")
+        + "]",
+        **models,
+    }
+    (problem,) = _find_problems(_load(models, {"stores": "[city]"}))
+    assert "`orders` has `city` in `default_path_to` of `store`, but there is no default path to it" in problem
+    models["stores"] = models["stores"].replace("role: store_city,", "role: store_city, default_path_to: [city],")
+    assert _find_problems(_load(models)) == []
+
+
+def test_default_that_is_too_far_for_one_metric() -> None:
+    """A metric in `orders` gets to the city through the store, and from an event that's one join too many.
+
+    Without that metric, the default never works, and it would only hide the city of the address.
+    """
+    models = {
+        **_PLACES,
+        "orders": _PLACES["orders"].replace("name: store,", "name: store, default_path_to: [city],"),
+        "stores": "[{name: store, type: primary}, {name: area, type: foreign}]",
+        "areas": "[{name: area, type: primary}, {name: city, type: foreign}]",
+    }
+    metrics_yaml = "metric: {name: orders, type: simple, type_params: {measure: orders_count}}"
+    assert _find_problems(_load(models, metrics_yaml=metrics_yaml)) == []
+    (problem,) = _find_problems(_load(models))
+    assert "`orders` has `city` in `default_path_to` of `store`, but there is no default path to it" in problem
+
+
+def test_default_of_each_joined_semantic_model() -> None:
+    """Both are joined by the order, and each one has its own default for its names."""
+    models = {
+        "events": "[{name: event, type: primary}, {name: order, type: foreign}]",
+        "orders": "[{name: order, type: primary}, "
+        "{name: customer, role: buyer, type: foreign, default_path_to: [customer]}]",
+        "parcels": "[{name: parcel, type: primary}, {name: order, type: unique}, "
+        "{name: customer, role: recipient, type: foreign, default_path_to: [customer]}]",
+    }
+    assert _find_problems(_load(models)) == []
+
+
 def test_metric_paths() -> None:
     """A metric can have another path than its semantic model, also if that doesn't have a default."""
     metrics_yaml = _TOTAL_METRIC + "  default_paths: {Customer: Subscription}"

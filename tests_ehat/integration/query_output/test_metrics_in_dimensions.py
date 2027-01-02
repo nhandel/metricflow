@@ -818,9 +818,13 @@ def test_other_paths() -> None:
     manifest = parse_yaml_files_to_validation_ready_semantic_manifest(
         [YamlConfigFile(filepath="shop.yaml", contents=yaml)]
     ).semantic_manifest
-    (paths,) = EhatCompiler(manifest, SqlEngine.DUCKDB).compile(("refunded",), ("store__store_size",)).other_paths
-    if (paths.full_name, paths.other_full_names) != ("order__store__store_size", ("visit__store__store_size",)):
-        pytest.fail(f"Got {paths}")
+    compiler = EhatCompiler(manifest, SqlEngine.DUCKDB)
+    # From the notes, no joins are left after the order and the visit. The store only needs a key from those.
+    for metric_name, start in (("refunded", ""), ("notes", "refund__")):
+        (paths,) = compiler.compile((metric_name,), ("store__store_size",)).other_paths
+        expected_names = (f"{start}order__store__store_size", (f"{start}visit__store__store_size",))
+        if (paths.full_name, paths.other_full_names) != expected_names:
+            pytest.fail(f"Got {paths}")
 
 
 def test_without_list_of_stores(engine: EhatEngine) -> None:

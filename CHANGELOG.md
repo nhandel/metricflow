@@ -71,7 +71,8 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
   never contain values from a filter
 - `default_path_to` for an entity chooses the joins for a short name such as `customer__country` when there are several
   ways to get to `customer`. `no_default_path_to` for a semantic model says that there is no default, and `default_paths`
-  for a simple metric replaces the one of its semantic model. The validation fails if such a name is in none of the lists
+  for a simple metric replaces the one of its semantic model. The validation fails if a query can use such a name and
+  it's in none of the lists
 - Each metric in a query uses its own path for a short name. So events and orders can be grouped by `customer__country`
   together, if events only have the customer of the order or the subscription. Lists of group-by items for several metrics
   have such names as well. The validation warns if the inputs of a derived metric have the same paths, but different

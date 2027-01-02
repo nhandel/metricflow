@@ -142,7 +142,7 @@ class MetricInputChecker:
             # Before the manifest is transformed, a metric can have a measure instead.
             if aggregation_params is None or aggregation_params.semantic_model not in self._model_names:
                 continue
-            place = JoinPlace((aggregation_params.semantic_model,))
+            place = JoinPlace.for_model(aggregation_params.semantic_model)
             walk = self._join_path_lookup.walk(place, entity_name, metric.default_paths)
             if walk.is_complete:
                 continue
@@ -163,18 +163,24 @@ class MetricInputChecker:
     def _describe_places(self, entity_name: str, walk: JoinPathWalk, default_paths: Mapping[str, str]) -> Iterable[str]:
         """For each place with a choice, and the last one, e.g. return "After `sale`: `bill`, `cart` (default)."."""
         for index, place in enumerate(walk.places):
-            steps = sorted(self._join_path_lookup.find_steps(place).get(entity_name, ()))
-            if len(steps) == 0 or (len(steps) == 1 and index < len(walk.places) - 1):
-                continue
             defaults = self._join_path_lookup.get_declared_steps(place, entity_name)
             if index == 0 and entity_name in default_paths:
                 defaults = frozenset((default_paths[entity_name],))
+            steps_in_limit = self._join_path_lookup.find_steps(place).get(entity_name, frozenset())
+            # If there are too few joins left for a default, it's still used instead of the others.
+            steps = sorted(steps_in_limit | defaults)
+            if len(steps_in_limit) == 0 or (len(steps) == 1 and index < len(walk.places) - 1):
+                continue
+            step_to_note = {
+                step: " (default)" if step in steps_in_limit else " (default, but needs too many joins)"
+                for step in defaults
+            }
             models = self._join_path_lookup.get_models(place)
             names_without_default = [f"`{model.name}`" for model in models if entity_name in model.no_default_path_to]
             yield (
                 (f"After {', '.join(f'`{name}`' for name in walk.entity_names[:index])}" if index > 0 else "")
                 + (f"In semantic model `{models[0].name}`" if index == 0 else "")
-                + f": {', '.join(f'`{step}`' + (' (default)' if step in defaults else '') for step in steps)}"
+                + f": {', '.join(f'`{step}`' + step_to_note.get(step, '') for step in steps)}"
                 + (
                     f", with `no_default_path_to` in {', '.join(names_without_default)}"
                     if names_without_default

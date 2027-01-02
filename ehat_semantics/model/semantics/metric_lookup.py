@@ -252,6 +252,10 @@ class MetricLookup:
         """See `JoinPathLookup.is_join_path`."""
         return self._join_path_lookup.is_join_path(self._get_model_name(simple_metric), full_name)
 
+    def find_column_name(self, simple_metric: Metric, full_name: Tuple[str, ...]) -> Tuple[str, ...]:
+        """See `JoinPathLookup.find_column_name`."""
+        return self._join_path_lookup.find_column_name(self._get_model_name(simple_metric), full_name)
+
     @staticmethod
     def _get_model_name(simple_metric: Metric) -> str:
         metric_aggregation_params = simple_metric.type_params.metric_aggregation_params

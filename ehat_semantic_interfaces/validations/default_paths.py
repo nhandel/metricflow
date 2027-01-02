@@ -3,6 +3,7 @@ from __future__ import annotations
 import itertools
 import logging
 from collections import defaultdict
+from dataclasses import replace
 from typing import Dict, Generic, Iterable, List, Mapping, Sequence, Set, Tuple
 
 from ehat_semantic_interfaces.entity_joins import MAX_JOIN_HOPS
@@ -65,11 +66,18 @@ class _DefaultPathChecker:
             *self._find_invalid_metric_paths(),
         )
         # If a decision is missing or wrong, the paths that need it don't work either.
-        return issues or tuple(self._find_defaults_without_path()) or tuple(self._find_inputs_with_different_paths())
+        return (
+            issues
+            or tuple(self._find_defaults_without_path(metric_places))
+            or tuple(self._find_inputs_with_different_paths())
+        )
 
     def _find_places(self, model_names: Iterable[str]) -> Sequence[JoinPlace]:
-        """Return the places with up to one join. After two joins, there is nothing left to decide."""
-        return self._add_next_places(tuple(JoinPlace((model_name,)) for model_name in model_names))
+        """Return the places where a path can still split. After the last join, there is nothing left to decide."""
+        places: Sequence[JoinPlace] = tuple(JoinPlace.for_model(model_name) for model_name in model_names)
+        for _ in range(MAX_JOIN_HOPS - 1):
+            places = self._add_next_places(places)
+        return places
 
     def _add_next_places(self, places: Sequence[JoinPlace]) -> Sequence[JoinPlace]:
         next_places = (
@@ -201,7 +209,7 @@ class _DefaultPathChecker:
             # Before the manifest is transformed, a metric can have a measure instead.
             if aggregation_params is None or aggregation_params.semantic_model not in self._models:
                 continue
-            place = JoinPlace((aggregation_params.semantic_model,))
+            place = JoinPlace.for_model(aggregation_params.semantic_model)
             for target, step in metric.default_paths.items():
                 steps = self._lookup.find_steps(place).get(target, frozenset())
                 if (
@@ -220,18 +228,35 @@ class _DefaultPathChecker:
                     metric, f"has an invalid path for `{target}` in `default_paths`: {problem}."
                 )
 
-    def _find_defaults_without_path(self) -> Iterable[ValidationIssue]:
-        for model_name in self._metric_model_names:
-            place = JoinPlace((model_name,))
-            for entity in self._models[model_name].entities:
-                for target in dict.fromkeys(entity.default_path_to):
-                    if self._lookup.find_path(place, target) is None:
-                        yield self._create_model_issue(
-                            self._models[model_name],
-                            f"has `{target}` in `default_path_to` of `{entity.reference.element_name}`, but there is no "
-                            f"default path to it in the semantic model that this leads to. Choose one there with "
-                            f"`default_path_to`, or use `no_default_path_to` here.",
+    def _find_defaults_without_path(self, places: Sequence[JoinPlace]) -> Iterable[ValidationIssue]:
+        default_has_path: Dict[Tuple[str, str, str], bool] = {}
+        for place in places:
+            for model, entity in self._lookup.get_entities(place):
+                entity_name = entity.reference.element_name
+                for target in entity.default_path_to:
+                    # Further along, there can be too few joins left for a default, and it's only wrong if it never works.
+                    if target in self._lookup.find_steps(place):
+                        key = (model.name, entity_name, target)
+                        # Another semantic model at the place can have the target itself or its own default, so start with
+                        # only this one.
+                        model_place = replace(
+                            place,
+                            joined_models=tuple(
+                                joined_models
+                                for joined_models in place.joined_models
+                                if joined_models.model_names[-1] == model.name
+                            ),
                         )
+                        path = self._lookup.find_path(model_place, target, {target: entity_name})
+                        default_has_path[key] = default_has_path.get(key, False) or path is not None
+        for (model_name, entity_name, target), has_path in default_has_path.items():
+            if not has_path:
+                yield self._create_model_issue(
+                    self._models[model_name],
+                    f"has `{target}` in `default_path_to` of `{entity_name}`, but there is no default path to it in the "
+                    f"semantic model that this leads to, or it takes more than {MAX_JOIN_HOPS} joins from each metric. "
+                    f"Choose one there with `default_path_to`, or use `no_default_path_to` here.",
+                )
 
     def _find_inputs_with_different_paths(self) -> Iterable[ValidationIssue]:
         """Warn if a metric combines two metrics that both have the same paths to an entity, but not the same default.
@@ -294,7 +319,7 @@ class _DefaultPathChecker:
     def _get_place(simple_metric: Metric) -> JoinPlace:
         aggregation_params = simple_metric.type_params.metric_aggregation_params
         assert aggregation_params is not None
-        return JoinPlace((aggregation_params.semantic_model,))
+        return JoinPlace.for_model(aggregation_params.semantic_model)
 
     @staticmethod
     def _format(names: Iterable[str]) -> str:

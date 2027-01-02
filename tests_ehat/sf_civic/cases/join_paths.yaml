@@ -50,3 +50,17 @@
   metricflow_v2:
     cause: v2_refuses
     about: "As in default_join_path."
+
+- name: default_join_path_filter_on_filled_dates
+  about: "The days without an eviction don't have a neighborhood, so the filter leaves them out. It has the full name."
+  metrics: [eviction_notices_timespine_filled]
+  group_by: [metric_time__day, neighborhood__neighborhood_name]
+  where:
+    - "{{ Dimension('geo__neighborhood__neighborhood_name') }} = 'Mission'"
+  time_range: [2026-01-30, 2026-02-02]
+  columns: [metric_time__day, neighborhood__neighborhood_name, eviction_notices_timespine_filled]
+  rows:
+    - [2026-01-30, "Mission", 1]
+  metricflow_v2:
+    cause: v2_refuses
+    about: "As in default_join_path."
