@@ -38,8 +38,7 @@ class NoParentCandidates(EhatQueryResolutionIssue):
         return (
             f"{last_path_item.ui_description} is a node that requires certain inputs, but none were specified.\n\n"
             "This most likely indicates a problem with the semantic manifest, such as a derived metric with no "
-            "inputs, or else a missing query input parameter. If this proves to be the case, please open an issue "
-            "for us to improve our input validation processes."
+            "inputs, or else a missing query input parameter."
         )
 
     @override

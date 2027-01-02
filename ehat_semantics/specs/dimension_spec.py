@@ -22,10 +22,6 @@ class DimensionSpec(LinkableInstanceSpec, SerializableDataclass):  # noqa: D101
     def without_entity_links(self) -> DimensionSpec:  # noqa: D102
         return DimensionSpec(element_name=self.element_name, entity_links=())
 
-    @staticmethod
-    def from_linkable(spec: LinkableInstanceSpec) -> DimensionSpec:  # noqa: D102
-        return DimensionSpec(element_name=spec.element_name, entity_links=spec.entity_links)
-
     @property
     def reference(self) -> DimensionReference:  # noqa: D102
         return DimensionReference(element_name=self.element_name)

@@ -45,7 +45,7 @@ class AddInputMetricMeasuresRule(ProtocolHint[SemanticManifestTransformRule[Pyda
                     )
             elif matched_metric.type is MetricType.CONVERSION:
                 conversion_type_params = PydanticMetric.get_checked_conversion_type_params(matched_metric)
-                # TODO SL-4116: this logic will need to change when we auto-transform
+                # TODO: this logic will need to change when we auto-transform
                 # away measures into simple metrics.
                 if conversion_type_params.base_measure is not None:
                     measures.add(conversion_type_params.base_measure)

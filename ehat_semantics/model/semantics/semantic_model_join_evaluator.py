@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING, Optional
 
 from ehat_semantic_interfaces.entity_joins import is_valid_entity_join
 from ehat_semantic_interfaces.protocols.entity import EntityType
@@ -30,14 +30,6 @@ class SemanticModelEntityJoin:
     right_semantic_model_reference: SemanticModelReference
     entity_reference: EntityReference
     join_type: SemanticModelEntityJoinType
-
-
-@dataclass(frozen=True)
-class SemanticModelLink:
-    """The valid join path to link two semantic models. Might include multiple joins."""
-
-    left_semantic_model_reference: SemanticModelReference
-    join_path: List[SemanticModelEntityJoin]
 
 
 class SemanticModelJoinEvaluator:

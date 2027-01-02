@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Tuple
+from typing import Optional
 
 from ehat_semantics.specs.instance_spec import InstanceSpecVisitor, LinkableInstanceSpec
 from ehat_semantics.toolkit.visitor import VisitorOutputT
@@ -29,14 +29,6 @@ class EntitySpec(LinkableInstanceSpec, SerializableDataclass):  # noqa: D101
     @property
     def without_entity_links(self) -> EntitySpec:  # noqa: D102
         return EntitySpec.create_from_element_name(self.element_name)
-
-    @property
-    def as_linkless_prefix(self) -> Tuple[EntityReference, ...]:
-        """Creates tuple of linkless entities that could be included in the entity_links of another spec.
-
-        e.g. as a prefix to a DimensionSpec's entity links to when a join is occurring via this entity
-        """
-        return (EntityReference(element_name=self.element_name),) + self.entity_links
 
     @property
     def reference(self) -> EntityReference:  # noqa: D102

@@ -32,10 +32,6 @@ class ClusterNameFactory:
         raise TypeError(LazyFormat("Class should not be instantiated", cls=self.__class__))
 
     @staticmethod
-    def get_name_for_configured_entity(entity_name: str, model_id: SemanticModelId) -> str:  # noqa: D102
-        return f"{model_id}.{entity_name}"
-
-    @staticmethod
     def get_name_for_model(model_id: SemanticModelId) -> str:  # noqa: D102
         """Return the cluster name that should be used to group nodes associated with a specific semantic model."""
         return model_id.model_name

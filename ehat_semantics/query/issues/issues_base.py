@@ -87,12 +87,6 @@ class EhatQueryResolutionIssueSet(Mergeable, PathPrefixable, Sized):
         """Return an issue set containing only the given issue."""
         return EhatQueryResolutionIssueSet(issues=(issue,))
 
-    @staticmethod
-    def from_issues(  # noqa: D102
-        issues: Sequence[EhatQueryResolutionIssue],
-    ) -> EhatQueryResolutionIssueSet:  # noqa: D102
-        return EhatQueryResolutionIssueSet(issues=tuple(issues))
-
     @override
     def with_path_prefix(self, path_prefix: EhatQueryResolutionPath) -> EhatQueryResolutionIssueSet:
         return EhatQueryResolutionIssueSet(

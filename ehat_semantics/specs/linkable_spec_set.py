@@ -126,9 +126,6 @@ class LinkableSpecSet(Mergeable, SerializableDataclass, Collection[LinkableInsta
             group_by_metric_specs=tuple(group_by_metric_spec_dict.keys()),
         )
 
-    def is_subset_of(self, other_set: LinkableSpecSet) -> bool:  # noqa: D102
-        return set(self.as_tuple).issubset(set(other_set.as_tuple))
-
     def difference(self, other: LinkableSpecSet) -> LinkableSpecSet:  # noqa: D102
         return LinkableSpecSet(
             dimension_specs=tuple(set(self.dimension_specs) - set(other.dimension_specs)),

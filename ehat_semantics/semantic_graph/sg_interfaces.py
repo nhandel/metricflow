@@ -56,15 +56,6 @@ class SemanticGraphNode(EhatGraphNode, AttributeRecipeStepProvider, EhatPrettyFo
         properties.extend(DisplayedProperty("label", label) for label in self.labels)
         return tuple(properties)
 
-    @property
-    def dunder_name_element(self) -> Optional[str]:
-        """This node's associated dunder-name element in the query interface.
-
-        Not all nodes in the semantic graph have a direct relationship to the dunder name, but many do. e.g. the
-        metric time entity corresponds to the 'metric_time' dunder-name element.
-        """
-        return self.recipe_step_to_append.add_dunder_name_element
-
     @abstractmethod
     def add_to_typed_collection(self, typed_collection: SemanticGraphNodeTypedCollection) -> None:
         """Add this node to the given typed collection."""

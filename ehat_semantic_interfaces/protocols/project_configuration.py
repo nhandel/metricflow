@@ -16,7 +16,7 @@ class ProjectConfiguration(Protocol):
     @property
     @abstractmethod
     def dsi_package_version(self) -> SemanticVersion:
-        """Version of the dbt-semantic-interfaces package used to define this manifest."""
+        """The version that the manifest names, or else the version of ehat that read it."""
         pass
 
     @property

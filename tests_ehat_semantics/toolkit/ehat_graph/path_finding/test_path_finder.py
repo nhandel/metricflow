@@ -78,19 +78,6 @@ def test_find_paths_dfs(pathfinder_fixture: _PathFinderTestFixture) -> None:  # 
     )
 
 
-def test_find_ancestors(pathfinder_fixture: _PathFinderTestFixture) -> None:  # noqa: D103
-    find_ancestors_result = pathfinder_fixture.pathfinder.find_ancestors(
-        graph=pathfinder_fixture.graph,
-        source_nodes=FrozenOrderedSet((pathfinder_fixture.source_node,)),
-        target_nodes=FrozenOrderedSet((pathfinder_fixture.sink_node,)),
-    )
-    assert_object_snapshot_equal(
-        request=pathfinder_fixture.request,
-        snapshot_configuration=pathfinder_fixture.snapshot_configuration,
-        obj=find_ancestors_result,
-    )
-
-
 def test_find_descendants(pathfinder_fixture: _PathFinderTestFixture) -> None:  # noqa: D103
     find_descendants_result = pathfinder_fixture.pathfinder.find_descendants(
         graph=pathfinder_fixture.graph,

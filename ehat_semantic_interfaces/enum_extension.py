@@ -45,13 +45,6 @@ class ExtendedEnum(Enum):
         raise ValueError(f"Invalid enum value: `{value}` in enum {cls.__name__}")
 
     @classmethod
-    def for_name(cls: Type[T], name: str) -> T:
-        """Return enum member with this name."""
-        if name not in cls.__members__:
-            raise KeyError(f"Unable to find name `{name}` in enum {cls.__name__}")
-        return getattr(cls, name)
-
-    @classmethod
     def list_names(cls) -> List[str]:
         """List valid names within this enum class."""
         return list(cls.__members__.keys())

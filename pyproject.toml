@@ -71,7 +71,7 @@ clickhouse-env-requirements = [
 
 
 [project.urls]
-"Source Code" = "https://github.com/nhandel/ehat"
+"Source Code" = "https://github.com/ehat-dev/ehat"
 "Forked From" = "https://github.com/dbt-labs/metricflow"
 
 
@@ -188,7 +188,3 @@ exclude_also = [
     "raise NotImplementedError",
     "assert_values_exhausted\\(",
 ]
-
-[tool.pytest.ini_options]
-python_functions = "test_* populate_source_schema"
-addopts = "--ignore tests_ehat/performance/"

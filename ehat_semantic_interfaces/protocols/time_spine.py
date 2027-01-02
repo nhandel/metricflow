@@ -17,7 +17,7 @@ class TimeSpine(Protocol):
     @property
     @abstractmethod
     def node_relation(self) -> NodeRelation:
-        """Dbt model where this time spine lives."""  # noqa: D102
+        """The table of this time spine."""  # noqa: D102
         pass
 
     @property

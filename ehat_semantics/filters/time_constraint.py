@@ -60,9 +60,6 @@ class TimeRangeConstraint(SerializableDataclass):
             end_time=TimeRangeConstraint.ALL_TIME_BEGIN(),
         )
 
-    def is_subset_of(self, other: TimeRangeConstraint) -> bool:  # noqa: D102
-        return self.start_time >= other.start_time and self.end_time <= other.end_time
-
     def __str__(self) -> str:  # noqa: D105
         return f"[{self.start_time.isoformat()}, {self.end_time.isoformat()}]"
 

@@ -12,9 +12,8 @@ Error #1:
     SimpleMetric('listings'). Common issues are:
 
       * Incorrect names.
-      * No valid join paths exist from the measure to the group-by-item.
-      * There are multiple matching join paths.
-        (disambiguation support is pending).
+      * No join path from the metric's table to the group-by item.
+      * There are multiple matching join paths and no declared default.
 
     Suggestions:
       [

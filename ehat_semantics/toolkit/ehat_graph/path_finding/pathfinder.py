@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import itertools
 import logging
 import threading
 from abc import ABC
@@ -17,7 +16,6 @@ from ehat_semantics.toolkit.ehat_graph.graph_labeling import EhatGraphLabel
 from ehat_semantics.toolkit.ehat_graph.mutable_graph import EdgeT, NodeT
 from ehat_semantics.toolkit.ehat_graph.path_finding.graph_path import MutablePathT
 from ehat_semantics.toolkit.ehat_graph.path_finding.pathfinder_result import (
-    FindAncestorsResult,
     FindDescendantsResult,
 )
 from ehat_semantics.toolkit.ehat_graph.path_finding.traversal_profile import (
@@ -26,7 +24,6 @@ from ehat_semantics.toolkit.ehat_graph.path_finding.traversal_profile import (
 )
 from ehat_semantics.toolkit.ehat_graph.path_finding.weight_function import WeightFunction
 from ehat_semantics.toolkit.ehat_logging.lazy_formattable import LazyFormat
-from ehat_semantics.toolkit.syntactic_sugar import ehat_flatten
 
 logger = logging.getLogger(__name__)
 
@@ -183,138 +180,6 @@ class EhatPathfinder(Generic[NodeT, EdgeT, MutablePathT], ABC):
             target_node_to_reachable_source_nodes={
                 target_node: node_to_reachable_source_nodes[target_node] for target_node in reached_target_nodes
             },
-        )
-
-    def find_ancestors(
-        self,
-        graph: EhatGraph[NodeT, EdgeT],
-        source_nodes: OrderedSet[NodeT],
-        target_nodes: OrderedSet[NodeT],
-        node_allow_set: Optional[Set[NodeT]] = None,
-        deny_labels: Optional[Set[EhatGraphLabel]] = None,
-        upwards_closed: bool = False,
-        max_iteration_count: int = _MAX_BFS_ITERATION_COUNT,
-    ) -> FindAncestorsResult[NodeT]:
-        """Find the ancestors of the source nodes.
-
-        The arguments to this method are similar to the ones for `find_descendants`.
-        """
-        batch_of_nodes_to_evaluate: list[NodeT] = list(target_nodes)
-
-        if self._verbose_debug_logs:
-            logger.debug(LazyFormat("Finding ancestors.", source_nodes=source_nodes, target_nodes=target_nodes))
-
-        iteration_index = 0
-
-        labels_collected_during_traversal: set[EhatGraphLabel] = set(
-            ehat_flatten(target_node.labels for target_node in target_nodes)
-        )
-        reachable_nodes: MutableOrderedSet[NodeT] = MutableOrderedSet(source_nodes)
-        reachable_nodes.update(target_nodes)
-
-        node_to_reachable_target_nodes: dict[NodeT, MutableOrderedSet[NodeT]] = defaultdict(MutableOrderedSet)
-
-        for target_node in target_nodes:
-            node_to_reachable_target_nodes[target_node].add(target_node)
-
-        reachable_source_nodes: MutableOrderedSet[NodeT] = MutableOrderedSet()
-
-        while iteration_index <= max_iteration_count:
-            if self._verbose_debug_logs:
-                logger.debug(
-                    LazyFormat(
-                        "Starting iteration",
-                        reachable_nodes=batch_of_nodes_to_evaluate,
-                    )
-                )
-            if len(batch_of_nodes_to_evaluate) == 0:
-                break
-
-            next_batch_of_node_to_evaluate: list[NodeT] = []
-            examined_edges_count = 0
-            for current_node in batch_of_nodes_to_evaluate:
-                if current_node in source_nodes:
-                    reachable_source_nodes.add(current_node)
-                    continue
-
-                predecessor_nodes_of_batch: Set[NodeT] = set(
-                    ehat_flatten(graph.predecessors(node) for node in batch_of_nodes_to_evaluate)
-                )
-                excluded_predecessor_nodes: set[NodeT] = set()
-                for predecessor_node in predecessor_nodes_of_batch:
-                    if node_allow_set is not None and predecessor_node not in node_allow_set:
-                        if self._verbose_debug_logs:
-                            logger.debug(
-                                LazyFormat(
-                                    "Excluding node as it's not in the allowed list", predecessor_node=predecessor_node
-                                )
-                            )
-                        excluded_predecessor_nodes.add(predecessor_node)
-                        continue
-
-                    if deny_labels is not None and (deny_labels & predecessor_node.labels):
-                        excluded_predecessor_nodes.add(predecessor_node)
-                        if self._verbose_debug_logs:
-                            logger.debug(
-                                LazyFormat(
-                                    "Excluding node as it matches the deny label set.",
-                                    predecessor_node=predecessor_node,
-                                    deny_labels=deny_labels,
-                                )
-                            )
-                        continue
-
-                    if upwards_closed and any(
-                        successor_of_predecessor not in reachable_nodes
-                        for successor_of_predecessor in graph.successors(predecessor_node)
-                    ):
-                        excluded_predecessor_nodes.add(predecessor_node)
-                        if self._verbose_debug_logs:
-                            logger.debug(
-                                LazyFormat(
-                                    "Excluding node as it's not upwards-closed.",
-                                    predecessor_node=predecessor_node,
-                                    successors=graph.successors(predecessor_node),
-                                )
-                            )
-                        continue
-                if self._verbose_debug_logs and excluded_predecessor_nodes:
-                    logger.debug(
-                        LazyFormat(
-                            "Excluding selected predecessor nodes of this batch",
-                            excluded_predecessor_nodes=excluded_predecessor_nodes,
-                        )
-                    )
-                edges_to_examine = graph.edges_with_head_node(current_node)
-                for edge_from_predecessor in graph.edges_with_head_node(current_node):
-                    predecessor_node = edge_from_predecessor.tail_node
-                    if predecessor_node in excluded_predecessor_nodes:
-                        continue
-
-                    next_batch_of_node_to_evaluate.append(predecessor_node)
-                    labels_collected_during_traversal.update(
-                        itertools.chain(edge_from_predecessor.labels, predecessor_node.labels)
-                    )
-                    reachable_nodes.add(predecessor_node)
-
-                    node_to_reachable_target_nodes[predecessor_node].update(
-                        node_to_reachable_target_nodes[edge_from_predecessor.head_node]
-                    )
-                examined_edges_count += len(edges_to_examine)
-
-            self._local_state.traversal_profile.increment_edge_examined_count(examined_edges_count)
-            self._local_state.traversal_profile.increment_node_visit_count(len(batch_of_nodes_to_evaluate))
-            batch_of_nodes_to_evaluate = next_batch_of_node_to_evaluate
-            iteration_index += 1
-
-        return FindAncestorsResult(
-            reachable_nodes=reachable_nodes,
-            reachable_source_nodes=reachable_source_nodes,
-            source_node_to_reachable_target_nodes={
-                source_node: node_to_reachable_target_nodes[source_node] for source_node in reachable_source_nodes
-            },
-            labels_collected_during_traversal=FrozenOrderedSet(labels_collected_during_traversal),
-            finish_iteration_index=iteration_index,
         )
 
     @property

@@ -81,10 +81,6 @@ class OrderedSet(Set[HashableT_co], Reversible[HashableT_co], Generic[HashableT_
         return "{" + ", ".join(str(item) for item in self) + "}"
 
     @abstractmethod
-    def as_mutable(self) -> MutableOrderedSet[HashableT_co]:  # noqa: D102
-        raise NotImplementedError
-
-    @abstractmethod
     def as_frozen(self) -> FrozenOrderedSet[HashableT_co]:  # noqa: D102
         raise NotImplementedError
 
@@ -122,10 +118,6 @@ class FrozenOrderedSet(OrderedSet[HashableT_co], Hashable, Generic[HashableT_co]
         return self._cached_hash_value
 
     @override
-    def as_mutable(self) -> MutableOrderedSet[HashableT_co]:
-        return MutableOrderedSet(_set_as_dict=self._set_as_dict.copy())
-
-    @override
     def as_frozen(self) -> FrozenOrderedSet[HashableT_co]:
         return self
 
@@ -157,10 +149,6 @@ class MutableOrderedSet(OrderedSet[HashableT], MutableSet[HashableT], Generic[Ha
     @override
     def discard(self, value: HashableT) -> None:
         self._set_as_dict.pop(value, None)
-
-    @override
-    def as_mutable(self) -> MutableOrderedSet[HashableT]:
-        return self
 
     @override
     def as_frozen(self) -> FrozenOrderedSet[HashableT]:

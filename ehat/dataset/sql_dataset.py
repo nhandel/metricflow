@@ -3,10 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import List, Optional, Sequence, Tuple
 
-from ehat_semantics.instances import EntityInstance, InstanceSet, MdoInstance, TimeDimensionInstance
+from ehat_semantics.instances import EntityInstance, InstanceSet, TimeDimensionInstance
 from ehat_semantics.specs.column_assoc import ColumnAssociation
 from ehat_semantics.specs.dimension_spec import DimensionSpec
-from ehat_semantics.specs.instance_spec import InstanceSpec
 from ehat_semantics.specs.time_dimension_spec import TimeDimensionSpec
 from ehat_semantics.toolkit.ehat_logging.lazy_formattable import LazyFormat
 from typing_extensions import override
@@ -132,30 +131,6 @@ class SqlDataSet(DataSet):
                 f"Instances: {instances}"
             )
         return instances[0]
-
-    def instance_for_spec(self, spec: InstanceSpec) -> MdoInstance:
-        """Given a spec, return the instance associated with it in the data set."""
-        instances = self.instance_set.as_tuple
-        for instance in instances:
-            if instance.spec == spec:
-                return instance
-        raise RuntimeError(
-            LazyFormat("Did not find instance matching spec in dataset.", spec=spec, instances=instances)
-        )
-
-    def instance_for_column_name(self, column_name: str) -> MdoInstance:
-        """Given a spec, return the instance associated with it in the data set."""
-        instances = self.instance_set.as_tuple
-        for instance in instances:
-            if instance.associated_column.column_name == column_name:
-                return instance
-        raise RuntimeError(
-            LazyFormat(
-                "Did not find instance matching column name in dataset.",
-                column_name=column_name,
-                instances=instances,
-            )
-        )
 
     def instance_from_time_dimension_grain_and_date_part(
         self, time_granularity_name: Optional[str] = None, date_part: Optional[DatePart] = None

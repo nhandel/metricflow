@@ -68,8 +68,3 @@ class TimeGranularity(ExtendedEnum):
 
     def __repr__(self) -> str:  # noqa: D105
         return f"{self.__class__.__name__}.{self.name}"
-
-
-def string_to_time_granularity(s: str) -> TimeGranularity:  # noqa: D103
-    values = {item.value: item for item in TimeGranularity}
-    return values[s]

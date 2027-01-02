@@ -12,7 +12,6 @@ from ehat_semantics.specs.instance_spec import LinkableInstanceSpec
 from ehat_semantics.specs.time_dimension_spec import TimeDimensionSpec
 from ehat_semantics.time.granularity import ExpandedTimeGranularity
 from ehat_semantics.toolkit.ehat_logging.lazy_formattable import LazyFormat
-from ehat_semantics.toolkit.id_helpers import ehat_sha1_iterables
 
 from ehat_semantic_interfaces.dataclass_serialization import SerializableDataclass
 from ehat_semantic_interfaces.references import EntityReference
@@ -79,11 +78,6 @@ class NonAdditiveDimensionSpec(SerializableDataclass):
                     "should be a simple element name reference. This should have been blocked by model validation!"
                 )
             )
-
-    @property
-    def bucket_hash(self) -> str:
-        """Returns the hash value used for grouping equivalent params."""
-        return ehat_sha1_iterables([self.window_choice.name, self.name], sorted(self.window_groupings))
 
     def linkable_specs(self, non_additive_dimension_grain: TimeGranularity) -> Sequence[LinkableInstanceSpec]:
         """Return the set of linkable specs referenced by the NonAdditiveDimensionSpec.

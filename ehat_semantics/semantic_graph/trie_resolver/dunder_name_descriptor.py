@@ -83,12 +83,3 @@ class DunderNameDescriptor:
             derived_from_model_ids=self.derived_from_model_ids + derived_from_model_ids,
             entity_key_queries_for_group_by_metric=self.entity_key_queries_for_group_by_metric,
         )
-
-    def is_mergeable(self, other: DunderNameDescriptor) -> bool:
-        """Returns True if this descriptor can form a union with another descriptor."""
-        return (
-            self.element_type is other.element_type
-            and self.time_grain == other.time_grain
-            and self.date_part is other.date_part
-            and self.entity_key_queries_for_group_by_metric == other.entity_key_queries_for_group_by_metric
-        )

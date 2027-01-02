@@ -10,7 +10,6 @@ from ehat_semantics.toolkit.ehat_graph.comparable import Comparable, ComparisonK
 from ehat_semantics.toolkit.ehat_graph.ehat_graph import EhatGraphEdge, EhatGraphNode
 from ehat_semantics.toolkit.ehat_logging.pretty_formattable import EhatPrettyFormattable
 from ehat_semantics.toolkit.ehat_logging.pretty_formatter import PrettyFormatContext
-from ehat_semantics.toolkit.ehat_logging.pretty_print import ehat_pformat
 from typing_extensions import Self, override
 
 logger = logging.getLogger(__name__)
@@ -66,13 +65,6 @@ class EhatGraphPath(Generic[NodeT, EdgeT], Comparable, EhatPrettyFormattable, Si
     def copy(self) -> Self:
         """Return a shallow copy of this path."""
         raise NotImplementedError
-
-    def arrow_format(self) -> str:
-        """Return a string representation that uses `->` between nodes.
-
-        TODO: This is only used in tests so it should be migrated elsewhere.
-        """
-        return f"[weight: {self.weight}] " + " -> ".join([ehat_pformat(node) for node in self.nodes])
 
 
 @dataclass
@@ -142,11 +134,6 @@ class MutableGraphPath(EhatGraphPath[NodeT, EdgeT], Generic[NodeT, EdgeT]):
         self._edges.append(edge)
         self._weight_addition_order.append(weight)
         self._current_weight += weight
-
-    @property
-    def weights(self) -> Sequence[int]:
-        """The sequence of weights that were added to compute the total weight of the path."""
-        return self._weight_addition_order
 
     @property
     def weight(self) -> int:

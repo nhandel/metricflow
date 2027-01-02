@@ -65,26 +65,6 @@ class StructuredDunderedName:
             )
 
     @property
-    def dundered_name(self) -> str:
-        """Return the full name form. e.g. ds or listing__ds__month."""
-        items = [entity_reference.element_name for entity_reference in self.entity_links] + [self.element_name]
-        if self.time_granularity:
-            items.append(self.time_granularity)
-        return DUNDER.join(items)
-
-    @property
-    def dundered_name_without_granularity(self) -> str:
-        """Return the name without the time granularity. e.g. listing__ds__month -> listing__ds."""
-        return DUNDER.join(
-            tuple(entity_reference.element_name for entity_reference in self.entity_links) + (self.element_name,)
-        )
-
-    @property
-    def dundered_name_without_entity(self) -> str:
-        """Return the name without the entity. e.g. listing__ds__month -> ds__month."""
-        return DUNDER.join((self.element_name,) + ((self.time_granularity,) if self.time_granularity else ()))
-
-    @property
     def entity_prefix(self) -> Optional[str]:
         """Return the entity prefix. e.g. listing__ds__month -> listing."""
         if len(self.entity_links) > 0:

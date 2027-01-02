@@ -9,7 +9,6 @@ from ehat_semantics.test_helpers.snapshot_helpers import (
     assert_str_snapshot_equal,
 )
 from ehat_semantics.toolkit.ehat_graph.ehat_graph import EhatGraph
-from ehat_semantics.toolkit.ehat_graph.formatting.dot_formatter import DotNotationFormatter
 from ehat_semantics.toolkit.ehat_logging.pretty_print import ehat_pformat_dict
 
 logger = logging.getLogger(__name__)
@@ -31,7 +30,6 @@ def assert_graph_snapshot_equal(
         snapshot_str=ehat_pformat_dict(
             description=None,
             obj_dict={
-                "dot_notation": sorted_graph.format(DotNotationFormatter()),
                 "pretty_format": sorted_graph.format(),
             },
         ),
