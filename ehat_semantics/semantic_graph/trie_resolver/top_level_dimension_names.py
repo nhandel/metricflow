@@ -17,8 +17,8 @@ logger = logging.getLogger(__name__)
 def add_top_level_dimensions(trie: DunderNameTrie, lookup: TopLevelDimensionLookup) -> DunderNameTrie:
     """Return the trie with the names of the top-level dimensions that can be calculated, e.g. `order__order_kind`.
 
-    That's the case if all inputs are available, e.g. `order__is_gift` and `order__status`. If one of them has multiple join
-    paths, the same is true for the top-level dimension.
+    That's the case if all input dimensions are available, e.g. `order__is_gift` and `order__status`. If one of them has multiple
+    join paths, the same is true for the top-level dimension. See `add_dimensions_from_metrics` if there are only metrics.
     """
     if not lookup.has_dimensions:
         return trie

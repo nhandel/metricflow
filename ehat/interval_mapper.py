@@ -184,8 +184,8 @@ class AffectedBucketMapper:
         """Map the names of each fact table to the columns whose dates the metrics are aggregated by.
 
         A table that's also joined as a dimension, or read to calculate one from many rows or from a metric, or read for an
-        `EXISTS` or `EACH`, is left out. Its rows can affect any date of the output. e.g. a tag that's added today to an order from January changes
-        the revenue of gift orders in January.
+        `EXISTS` or `EACH`, is left out. Its rows can affect any date of the output. e.g. a tag that's added today to an order
+        from January changes the revenue of gift orders in January.
         """
         joined_names = {
             name for node in _iter_nodes(self._sink_node) for name in node.accept(_JoinedModelNameVisitor())

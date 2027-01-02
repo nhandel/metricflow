@@ -2709,7 +2709,7 @@ class DataflowPlanBuilder:
                     source_node=unaggregated_simple_metric_input_node,
                     join_targets=join_targets,
                     linkable_specs=self._dimension_calculator.replace_with_inputs(
-                        balance_specs, dimension_calculations
+                        balance_specs, tuple(recipe.calculation for recipe in dimension_calculations)
                     ),
                 )
 

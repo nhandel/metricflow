@@ -27,7 +27,11 @@ from ehat_semantics.query.group_by_item.resolution_dag.dag import GroupByItemRes
 from ehat_semantics.query.issues.issues_base import EhatQueryResolutionIssueSet
 from ehat_semantics.query.issues.parsing.string_input_parsing_issue import StringInputParsingIssue
 from ehat_semantics.query.other_paths import OtherPaths
-from ehat_semantics.query.query_resolution import InputToIssueSetMapping, InputToIssueSetMappingItem
+from ehat_semantics.query.query_resolution import (
+    EhatQueryResolution,
+    InputToIssueSetMapping,
+    InputToIssueSetMappingItem,
+)
 from ehat_semantics.query.query_resolver import EhatQueryResolver
 from ehat_semantics.query.resolver_inputs.base_resolver_inputs import EhatQueryResolverInput
 from ehat_semantics.query.resolver_inputs.query_resolver_inputs import (

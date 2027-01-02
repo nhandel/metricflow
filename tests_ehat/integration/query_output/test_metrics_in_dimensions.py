@@ -75,6 +75,12 @@ _TABLES: Mapping[str, str] = {
     "md_employees": """(VALUES
         (1, NULL, 300), (2, 1, 100), (3, 1, 50), (4, 2, 20), (5, 3, 10)
     ) AS t (employee_id, manager_id, salary)""",
+    # The level of customer 1 changes on January 2.
+    "md_levels": """(VALUES
+        (1, 'basic', TIMESTAMP '2020-01-01', TIMESTAMP '2020-01-02'),
+        (1, 'plus', TIMESTAMP '2020-01-02', NULL),
+        (2, 'basic', TIMESTAMP '2020-01-01', NULL)
+    ) AS t (customer_id, level, valid_from, valid_to)""",
     # Customer 1 sends 5 points to customer 2, and so on.
     "md_transfers": """(VALUES (1, 1, 2, 5), (2, 2, 1, 7), (3, 3, 1, 9), (4, 5, NULL, 2))
         AS t (transfer_id, sender_id, receiver_id, points)""",
@@ -116,6 +122,17 @@ semantic_model:
     - {name: region, type: categorical}
     - {name: written_group, type: categorical}
     - {name: tier, type: categorical, expr: "region || ' tier'"}
+---
+semantic_model:
+  name: levels
+  node_relation: {schema_name: $schema, alias: md_levels}
+  primary_entity: customer_level
+  entities:
+    - {name: customer, type: natural, expr: customer_id}
+  dimensions:
+    - {name: level, type: categorical}
+    - {name: valid_from, type: time, type_params: {time_granularity: day, validity_params: {is_start: true}}}
+    - {name: valid_to, type: time, type_params: {time_granularity: day, validity_params: {is_end: true}}}
 ---
 semantic_model:
   name: visits
@@ -256,6 +273,12 @@ metric:
   type_params: {measure: revenue, cumulative_type_params: {window: 2 days}}
 ---
 metric:
+  name: orders_last_2_days
+  type: cumulative
+  type_params:
+    cumulative_type_params: {metric: {name: orders, filter: "{{ Dimension('order__status') }} <> 'new'"}, window: 2 days}
+---
+metric:
   name: revenue_to_date
   type: cumulative
   type_params: {measure: revenue}
@@ -297,6 +320,14 @@ dimension:
   dimensions: [region]
   metrics: [revenue]
   expr: "CASE WHEN revenue >= 30 AND region = 'eu' THEN 'big eu' ELSE 'other' END"
+---
+dimension:
+  name: level_group
+  entity: customer
+  type: categorical
+  dimensions: [level]
+  metrics: [revenue]
+  expr: "level || CASE WHEN revenue >= 40 THEN ' big' ELSE ' small' END"
 ---
 dimension:
   name: store_size
@@ -361,6 +392,7 @@ dimension:
 
 _GROUP = "customer__customer_group"
 _IS_BIG = "{{ Dimension('customer__customer_group') }} = 'big'"
+_BEFORE_JANUARY_4 = "{{ TimeDimension('metric_time', 'day') }} < '2020-01-04'"
 
 
 @pytest.fixture
@@ -446,6 +478,19 @@ def test_value_for_each_customer(engine: EhatEngine, it_helpers: IntegrationTest
             ((_DAY_1, "big", 10), (_DAY_2, "big", 60), (_DAY_3, "small", None), (_DAY_3, None, 80)),
         ),
         (("revenue",), (_GROUP,), ("{{ TimeDimension('metric_time', 'day') }} = '2020-01-01'",), (("big", 10),)),
+        # The level is the one on the day in the result, and the revenue is still over all time. Customer 5 has no level.
+        (
+            ("orders_last_2_days",),
+            ("metric_time__day", "customer__level_group"),
+            (_BEFORE_JANUARY_4, "{{ Dimension('customer__level_group') }} IS NOT NULL"),
+            (
+                (_DAY_1, "basic small", 1),
+                (_DAY_2, "plus small", 2),
+                (_DAY_2, "basic big", 1),
+                (_DAY_3, "plus small", 1),
+                (_DAY_3, "basic big", 1),
+            ),
+        ),
         (("revenue",), (_GROUP,), ("{{ Dimension('order__status') }} = 'paid'",), (("big", 20), ("small", None))),
         (("revenue",), (), (_IS_BIG,), ((70,),)),
         (("revenue",), (), (f"{_IS_BIG} AND {{{{ Dimension('seller__customer_group') }}}} = 'small'",), ((20,),)),
