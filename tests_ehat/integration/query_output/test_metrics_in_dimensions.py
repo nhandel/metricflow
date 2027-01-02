@@ -21,6 +21,7 @@ from collections.abc import Iterator, Mapping, Sequence
 
 import pytest
 from ehat_semantics.errors.error_classes import InvalidQueryException, UnableToSatisfyQueryError
+from ehat_semantics.model.linkable_element_property import GroupByItemProperty
 
 from ehat.compiler import EhatCompiler
 from ehat.compiler_models import ChangedDates, DateRange
@@ -641,6 +642,16 @@ def test_listed_names(engine: EhatEngine) -> None:
         else:
             with pytest.raises(InvalidQueryException):
                 engine.explain(query)
+
+    # It isn't a value in the orders, so it's left out with the other joined ones.
+    local_names = {
+        dimension.dunder_name
+        for dimension in engine.simple_dimensions_for_metrics(
+            ["revenue"], without_any_property=(GroupByItemProperty.JOINED,)
+        )
+    }
+    if "order__status" not in local_names or _GROUP in local_names:
+        pytest.fail(f"Got {sorted(local_names)}")
 
     names_without_metrics = {dimension.dunder_name for dimension in engine.list_dimensions()}
     for name in (_GROUP, "seller__customer_group", "store__store_size", "manager__pay_group"):

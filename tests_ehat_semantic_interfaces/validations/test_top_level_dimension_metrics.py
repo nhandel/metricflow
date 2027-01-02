@@ -148,10 +148,10 @@ metric:
 )
 
 
-def _build(yaml: str) -> PydanticSemanticManifest:
+def _build(yaml: str, apply_transformations: bool = False) -> PydanticSemanticManifest:
     return parse_yaml_files_to_validation_ready_semantic_manifest(
         [EXAMPLE_PROJECT_CONFIGURATION_YAML_CONFIG_FILE, YamlConfigFile(filepath="shop.yaml", contents=yaml)],
-        apply_transformations=False,
+        apply_transformations=apply_transformations,
     ).semantic_manifest
 
 
@@ -183,6 +183,10 @@ def test_definition() -> None:
     assert _find_messages(manifest, ValidationIssueLevel.ERROR) == []
     (dimension,) = PydanticSemanticManifest.parse_raw(manifest.json()).dimensions
     assert (dimension.dimensions, dimension.metrics) == (["region"], ["revenue"])
+
+    yaml = _MODELS + _simple_metric("revenue", "orders") + _CUSTOMER_GROUP.replace("[revenue]", "[Revenue]")
+    (dimension,) = _build(yaml, apply_transformations=True).dimensions
+    assert dimension.metrics == ["revenue"]
 
     (dimension,) = _build(_MODELS + _METRICS + _CUSTOMER_GROUP.replace("  dimensions: [region]\n", "")).dimensions
     assert (dimension.dimensions, dimension.metrics) == ([], ["revenue"])
