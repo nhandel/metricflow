@@ -277,6 +277,7 @@ def test_first_and_last_value_of_a_period(engine: EhatEngine, is_optimized: bool
 )
 def test_same_rows_as_without_optimization(
     engine: EhatEngine,
+    ddl_sql_client: SqlClientWithDDLMethods,
     metric_names: Sequence[str],
     group_by_names: Sequence[str],
     where_constraints: Sequence[str],
@@ -288,5 +289,7 @@ def test_same_rows_as_without_optimization(
     rows, sql = _query(engine, metric_names, group_by_names, where_constraints, bounds)
     if rows != expected:
         pytest.fail(f"Expected {expected}, got {rows} from:\n{sql}")
+    # The totals are partitioned by the group, which BigQuery can't do for every type.
+    has_running_totals = has_running_totals and ddl_sql_client.sql_engine_type.features.can_partition_by_any_type
     if ("AND CURRENT ROW" in sql) is not has_running_totals:
         pytest.fail(f"Expected {has_running_totals=} in:\n{sql}")

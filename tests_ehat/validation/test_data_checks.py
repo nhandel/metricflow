@@ -80,6 +80,16 @@ metric:
   type_params: {expr: seats, metric_aggregation_params: {semantic_model: customers, agg: sum}}
 """
 
+_CUSTOMER_GROUP = """
+dimension:
+  name: customer_group
+  entity: customer
+  type: categorical
+  dimensions: [country]
+  metrics: [revenue]
+  expr: "CASE WHEN revenue > 100 THEN 'big' ELSE country END"
+"""
+
 _TIERS = """
 semantic_model:
   name: tiers
@@ -181,7 +191,16 @@ def test_null_keys_never_change_other_numbers(key_type: str) -> None:
     customers = _CUSTOMERS_WITH_DATE.replace("KEY_TYPE", key_type)
     if key_type == "primary":
         customers = customers.replace("    - {name: customer_row, type: primary, expr: id}\n", "")
-    compiler = _compiler(_ORDERS.replace("expr: customer_id}", "expr: customer_id, related_name: orders}"), customers)
+    compiler = _compiler(
+        _ORDERS.replace("expr: customer_id}", "expr: customer_id, related_name: orders}").replace(
+            "  dimensions:\n",
+            "  measures: [{name: order_count, agg: count}]\n"
+            "  dimensions:\n"
+            "    - {name: number_of_orders, type: categorical, measure: order_count, entity: customer}\n",
+        ),
+        customers,
+        _CUSTOMER_GROUP,
+    )
     orders = "INSERT INTO orders VALUES (4, NULL, 7, '2026-01-06', 'paid'), (5, NULL, 8, '2026-01-07', 'paid')"
     null_customers = (
         "INSERT INTO customers VALUES (12, NULL, 'XX', '2026-01-03', 100), (13, NULL, 'XX', '2026-01-04', 1000)"
@@ -195,6 +214,8 @@ def test_null_keys_never_change_other_numbers(key_type: str) -> None:
         (["revenue"], [], ["{{ Dimension('customer__country') }} IS NULL"], [(15,)]),
         (["revenue"], [], ["{{ Metric('seats', ['customer']) }} > 0"], [(180,)]),
         (["seats"], [], ["{{ Metric('revenue', ['customer']) }} > 5"], [(7,)]),
+        (["revenue"], ["customer__number_of_orders"], [], [(1, 30), (2, 150), (None, 15)]),
+        (["revenue"], ["customer__customer_group"], [], [("DE", 30), ("big", 150), (None, 15)]),
         (["seats"], [], [exists], [(7,)]),
         (["seats"], ["customer"], [exists], [(1, 3), (2, 4)]),
     )
@@ -240,9 +261,21 @@ def test_no_valid_row_at_the_date_of_the_metric() -> None:
     compiler = _compiler(_ORDERS, _TIERS)
     connection = _database("UPDATE tiers SET valid_from = '2026-02-20' WHERE customer_id = 2")
     assert (None, 30) in _query(compiler, connection, ["revenue"], ["customer__tier"])
-    assert _run(compiler, connection) == [
-        _Found(DataCheckKind.UNMATCHED_FOREIGN_KEY, DataCheckLevel.REPORT, [("orders", "customer")], [(2, 1)])
-    ]
+    unmatched = _Found(DataCheckKind.UNMATCHED_FOREIGN_KEY, DataCheckLevel.REPORT, [("orders", "customer")], [(2, 1)])
+    assert _run(compiler, connection) == [unmatched]
+
+    # With another metric that uses the date of the payment, there's a check for each date.
+    orders_with_payments = _ORDERS.replace(
+        "    - {name: status,",
+        "    - {name: paid_at, type: time, type_params: {time_granularity: day}}\n    - {name: status,",
+    )
+    payments = _ORDERS.split("---")[1].replace("name: revenue", "name: payments")
+    payments = payments.replace("agg: sum", "agg: sum, agg_time_dimension: paid_at")
+    connection.execute("ALTER TABLE orders ADD COLUMN paid_at DATE DEFAULT '2026-02-25'")
+    compiler = _compiler(orders_with_payments, payments, _TIERS)
+    assert _run(compiler, connection) == [unmatched]
+    connection.execute("UPDATE orders SET paid_at = '2026-01-02', ordered_at = '2026-02-25' WHERE order_id = 3")
+    assert _run(compiler, connection) == [unmatched]
 
 
 def test_repeated_day_in_calendar() -> None:
@@ -294,6 +327,111 @@ def test_date_that_no_metric_uses_can_be_null() -> None:
 def test_monthly_date_is_not_looked_up_in_a_daily_calendar() -> None:  # noqa: D103
     checks = data_checks(_compiler(_ORDERS.replace("{time_granularity: day}", "{time_granularity: month}")))
     assert _find(checks, DataCheckKind.DATE_NOT_IN_CALENDAR, "orders", "ordered_at") == []
+
+
+_SHIPMENTS = """
+semantic_model:
+  name: shipments
+  node_relation: {schema_name: main, alias: shipments}
+  defaults: {agg_time_dimension: shipped_at}
+  primary_entity: shipment_row
+  entities:
+    - {name: shipment, type: unique, expr: shipment_id}
+    - {name: customer, type: foreign, expr: customer_id}
+  measures: [MEASURES]
+  dimensions: [{name: shipped_at, type: time, type_params: {time_granularity: day}}]
+"""
+_SENT_SHIPMENTS = "{name: sent_shipments, agg: count, where: status = 'sent', create_metric: true}"
+_ALL_SHIPMENTS = "{name: all_shipments, agg: count, create_metric: true}"
+_LAST_STATUS = "{name: last_status, agg: max_by, expr: status, agg_params: {order_by: shipped_at}, create_metric: true}"
+
+
+def test_metric_with_where() -> None:
+    """Shipment 2 isn't sent yet, so it has no date. That only matters if a metric counts it."""
+    create_shipments = """
+        CREATE TABLE shipments(shipment_id INT, customer_id INT, status TEXT, shipped_at DATE);
+        INSERT INTO shipments VALUES (1, 1, 'sent', '2026-01-05'), (2, 1, 'open', NULL)
+    """
+    sent_shipments = _compiler(_SHIPMENTS.replace("MEASURES", _SENT_SHIPMENTS), _TIERS)
+    connection = _database(create_shipments)
+    assert _query(sent_shipments, connection, ["sent_shipments"], ["metric_time"]) == [(datetime(2026, 1, 5), 1)]
+    assert _run(sent_shipments, connection) == []
+
+    all_shipments = _compiler(_SHIPMENTS.replace("MEASURES", f"{_SENT_SHIPMENTS}, {_ALL_SHIPMENTS}"), _TIERS)
+    assert (None, 1) in _query(all_shipments, connection, ["all_shipments"], ["metric_time"])
+    report = DataCheckLevel.REPORT
+    customer, date_column = CheckedColumn("shipments", "customer"), CheckedColumn("shipments", "shipped_at")
+    assert _run(all_shipments, connection) == [
+        _Found(DataCheckKind.UNMATCHED_FOREIGN_KEY, report, [customer], [(1, 1)]),
+        _Found(DataCheckKind.NULL_DATE, report, [date_column], [(None, 1)]),
+    ]
+
+    # Shipment 3 is sent, and has no date. Shipment 4 is from before the customer had a tier.
+    connection = _database(
+        create_shipments,
+        "INSERT INTO shipments VALUES (3, 2, 'sent', NULL), (4, 2, 'sent', '2026-01-01')",
+        "UPDATE tiers SET valid_from = '2026-01-02' WHERE customer_id = 2",
+    )
+    assert _run(sent_shipments, connection) == [
+        _Found(DataCheckKind.UNMATCHED_FOREIGN_KEY, report, [customer], [(2, 2)]),
+        _Found(DataCheckKind.NULL_DATE, report, [date_column], [(None, 1)]),
+    ]
+    descriptions = [check.description for check in data_checks(sent_shipments)]
+    assert "`shipped_at` in the rows of main.shipments with `status = 'sent'` is never NULL." in descriptions
+    assert (
+        "Each `customer_id` in the rows of main.shipments with `status = 'sent'` is the `customer_id` of a row in "
+        "main.tiers that is valid at `shipped_at`."
+    ) in descriptions
+
+
+_LAST_STATUS_METRIC = """
+metric:
+  name: last_status
+  type: simple
+  type_params:
+    expr: status
+    metric_aggregation_params: {semantic_model: shipments, agg: max_by, agg_params: {order_by: shipped_at}}
+"""
+# It's in a semantic model of its own, which has the same table.
+_LAST_STATUS_DIMENSION = """
+semantic_model:
+  name: shipment_rows
+  node_relation: {schema_name: main, alias: shipments}
+  primary_entity: shipment_row
+  entities:
+    - {name: shipment_key, type: unique, expr: shipment_id}
+    - {name: customer, type: foreign, expr: customer_id}
+  measures: [{name: latest, agg: max_by, expr: status, agg_params: {order_by: shipped_at}}]
+  dimensions: [{name: latest_status, type: categorical, measure: latest, entity: customer}]
+"""
+
+
+@pytest.mark.parametrize(
+    "measures, documents, level",
+    (
+        (_ALL_SHIPMENTS, (), DataCheckLevel.REPORT),
+        (f"{_ALL_SHIPMENTS}, {_LAST_STATUS}", (), DataCheckLevel.FAIL),
+        (_ALL_SHIPMENTS, (_LAST_STATUS_METRIC,), DataCheckLevel.FAIL),
+        (_ALL_SHIPMENTS, (_LAST_STATUS_DIMENSION,), DataCheckLevel.FAIL),
+    ),
+    ids=("no_choice", "measure", "metric", "dimension"),
+)
+def test_unique_key_that_chooses_a_row(measures: str, documents: Sequence[str], level: DataCheckLevel) -> None:
+    """Without a shipment ID, nothing says which of two shipments on the same day is the last one."""
+    checks = data_checks(_compiler(_SHIPMENTS.replace("MEASURES", measures), *documents))
+    (check,) = _find(checks, DataCheckKind.NULL_KEY, "shipments", "shipment")
+    assert check.level is level
+
+
+def test_top_level_dimension() -> None:
+    """It has the values of its inputs, so the checks are the ones for the joins to them."""
+    compiler = _compiler(_ORDERS, _CUSTOMERS, _CUSTOMER_GROUP)
+    assert data_checks(compiler) == data_checks(_compiler(_ORDERS, _CUSTOMERS))
+    group_by = ["customer__customer_group"]
+    assert _query(compiler, _database(), ["revenue"], group_by) == [("DE", 30), ("big", 150)]
+    connection = _database("INSERT INTO customers VALUES (12, 1, 'US', '2026-01-03', 5)")
+    assert _query(compiler, connection, ["revenue"], group_by) == [("DE", 30), ("big", 300)]
+    assert [found.kind for found in _run(compiler, connection)] == [DataCheckKind.DUPLICATE_KEY]
 
 
 _SNAPSHOTS = """
@@ -359,6 +497,169 @@ def test_partitions() -> None:
     checks = data_checks(_compiler(_ORDERS.replace("name: customer,", "name: buyer,"), _SNAPSHOTS))
     assert [check.description for check in _find(checks, DataCheckKind.DUPLICATE_KEY, "snapshots", "customer")] == [
         f"{duplicate_rule} and the same `snapshot_day`."
+    ]
+
+
+_ACCOUNTS = """
+semantic_model:
+  name: accounts
+  node_relation: {schema_name: main, alias: accounts}
+  defaults: {agg_time_dimension: opened_at}
+  entities:
+    - {name: account, type: primary, expr: account_id}
+    - {name: customer, type: foreign, expr: customer_id}
+  dimensions: [{name: opened_at, type: time, type_params: {time_granularity: day}}]
+"""
+_ACCOUNT_COUNT = """
+metric:
+  name: account_count
+  type: simple
+  type_params: {expr: account_id, metric_aggregation_params: {semantic_model: accounts, agg: count}}
+"""
+
+
+def test_partitions_through_another_table() -> None:
+    """The accounts have no partition, but each visit has one snapshot, as the day of the visit is compared as well."""
+    visits = _VISITS.replace("name: customer, type: foreign, expr: customer_id", "name: account, type: foreign")
+    connection = _database(
+        """
+        CREATE TABLE snapshots(customer_id INT, snapshot_day DATE, plan TEXT);
+        INSERT INTO snapshots VALUES (1, '2026-01-05', 'a'), (1, '2026-01-06', 'b');
+        CREATE TABLE accounts(account_id INT, customer_id INT, opened_at DATE);
+        INSERT INTO accounts VALUES (7, 1, '2026-01-01');
+        CREATE TABLE visits(visit_id INT, account INT, ds DATE);
+        INSERT INTO visits VALUES (1, 7, '2026-01-05'), (2, 7, '2026-01-06')
+        """
+    )
+    compiler = _compiler(visits, _ACCOUNTS, _SNAPSHOTS)
+    assert _query(compiler, connection, ["visits"], ["account__customer__plan"]) == [("a", 1), ("b", 1)]
+    assert _run(compiler, connection) == []
+
+    # A metric about the accounts counts the account for both snapshots.
+    duplicate = _Found(
+        DataCheckKind.DUPLICATE_KEY, DataCheckLevel.FAIL, [CheckedColumn("snapshots", "customer")], [(1, 2)]
+    )
+    compiler = _compiler(visits, _ACCOUNTS, _ACCOUNT_COUNT, _SNAPSHOTS)
+    assert _query(compiler, connection, ["account_count"], ["customer__plan"]) == [("a", 1), ("b", 1)]
+    assert _run(compiler, connection) == [duplicate]
+
+    # And so does a metric about visits if their day isn't a partition.
+    visits = visits.replace("dimension: ds", "dimension: visited_at")
+    visits = visits.replace("name: ds, type: time, is_partition: true,", "name: visited_at, expr: ds, type: time,")
+    compiler = _compiler(visits, _ACCOUNTS, _SNAPSHOTS)
+    assert _query(compiler, connection, ["visits"], ["account__customer__plan"]) == [("a", 2), ("b", 2)]
+    assert _run(compiler, connection) == [duplicate]
+
+
+def test_partitions_without_a_date() -> None:
+    """The region is a partition of the orders, of the customers and of the tiers."""
+    region = "dimensions:\n    - {name: region, type: categorical, is_partition: true}\n"
+    add_regions = """
+        ALTER TABLE orders ADD COLUMN region TEXT DEFAULT 'eu';
+        ALTER TABLE customers ADD COLUMN region TEXT DEFAULT 'eu';
+        ALTER TABLE tiers ADD COLUMN region TEXT DEFAULT 'eu'
+    """
+    orders, tiers = (document.replace("dimensions:\n", region) for document in (_ORDERS, _TIERS))
+    customers = _CUSTOMERS.replace(
+        "dimensions: [", "dimensions: [{name: region, type: categorical, is_partition: true}, "
+    )
+
+    # The same customer can be in several regions, with a tier in each.
+    connection = _database(
+        add_regions,
+        "INSERT INTO customers VALUES (12, 1, 'US', '2026-01-03', 5, 'us')",
+        "INSERT INTO tiers VALUES (1, 'bronze', '2026-01-01', NULL, 'us')",
+    )
+    with_customers, with_tiers = _compiler(orders, customers), _compiler(orders, tiers)
+    assert _query(with_customers, connection, ["revenue"], ["customer__country"]) == [("DE", 30), ("US", 150)]
+    assert sum(row[1] for row in _query(with_tiers, connection, ["revenue"], ["customer__tier"])) == 180
+    assert _run(with_customers, connection) == []
+    assert _run(with_tiers, connection) == []
+
+    # Order 3 is in a region that its customer isn't in.
+    connection = _database(
+        add_regions,
+        "UPDATE orders SET region = 'us' WHERE order_id = 3",
+        "INSERT INTO tiers VALUES (1, 'bronze', '2026-01-15', NULL, 'eu')",
+        # These are never joined.
+        "INSERT INTO tiers VALUES (1, 'bronze', '2026-01-15', NULL, NULL), (1, 'gold', '2026-01-15', NULL, NULL)",
+    )
+    unmatched = DataCheckKind.UNMATCHED_FOREIGN_KEY, DataCheckLevel.REPORT, [CheckedColumn("orders", "customer")]
+    assert _query(with_customers, connection, ["revenue"], ["customer__country"]) == [("US", 150), (None, 30)]
+    assert _run(with_customers, connection) == [_Found(*unmatched, [(2, 1)])]
+    assert _run(with_tiers, connection) == [
+        _Found(
+            DataCheckKind.OVERLAPPING_VALIDITY,
+            DataCheckLevel.FAIL,
+            [CheckedColumn("tiers", "customer")],
+            [(1, "eu", date(2026, 1, 10), None, date(2026, 1, 15))],
+        ),
+        _Found(*unmatched, [(2, 1)]),
+    ]
+
+
+def test_rows_without_a_partition() -> None:
+    """No visit is joined to them, so they can have the same customer."""
+    compiler = _compiler(_VISITS, _SNAPSHOTS)
+    good_rows = "INSERT INTO snapshots VALUES (2, '2026-01-06', 'b')"
+    connection = _database(_CREATE_SNAPSHOTS, good_rows, "INSERT INTO snapshots VALUES (1, NULL, 'c'), (1, NULL, 'd')")
+    assert _query(compiler, connection, ["visits"], ["customer__plan"]) == [("a", 1), ("b", 2)]
+    assert _run(compiler, connection) == []
+
+
+@pytest.mark.parametrize("name", ("row_count", "key_value", "joined_value", "partition_value_1", "compared_value_2"))
+def test_names_that_the_checks_use(name: str) -> None:
+    """A key or a partition in the manifest can have the same name as a column of a check."""
+    connection = _database(_CREATE_SNAPSHOTS, "INSERT INTO snapshots VALUES (1, '2026-01-05', 'c')")
+    compiler = _compiler(*(document.replace("name: customer,", f"name: {name},") for document in (_VISITS, _SNAPSHOTS)))
+    assert [(found.kind, found.rows) for found in _run(compiler, connection)] == [
+        (DataCheckKind.DUPLICATE_KEY, [(1, datetime(2026, 1, 5), 2)]),
+        (DataCheckKind.UNMATCHED_FOREIGN_KEY, [(2, 1)]),
+    ]
+
+    partition = f"{{name: {name}, type: categorical, expr: region, is_partition: true}}"
+    orders = _ORDERS.replace("dimensions:\n", f"dimensions:\n    - {partition}\n")
+    customers = _CUSTOMERS.replace("dimensions: [", f"dimensions: [{partition}, ")
+    connection = _database(
+        "ALTER TABLE orders ADD COLUMN region TEXT DEFAULT 'eu'",
+        "ALTER TABLE customers ADD COLUMN region TEXT DEFAULT 'eu'",
+        "INSERT INTO customers VALUES (12, 1, 'US', '2026-01-03', 5, 'eu'), (13, 4, 'FR', '2026-01-03', 5, 'eu')",
+        "UPDATE orders SET customer_id = 5 WHERE order_id = 3",
+    )
+    assert [(found.kind, found.rows) for found in _run(_compiler(orders, customers), connection)] == [
+        (DataCheckKind.DUPLICATE_KEY, [(1, "eu", 2)]),
+        (DataCheckKind.UNMATCHED_FOREIGN_KEY, [(5, 1)]),
+    ]
+
+
+def test_models_with_other_names_for_a_partition() -> None:
+    """The check is the same, so it runs once."""
+    same_table = (
+        _SNAPSHOTS.replace("name: snapshots", "name: daily_snapshots")
+        .replace("name: ds,", "name: snapshot_date,")
+        .replace("name: plan,", "name: daily_plan, expr: plan,")
+    )
+    checks = data_checks(_compiler(_ORDERS.replace("name: customer,", "name: buyer,"), _SNAPSHOTS, same_table))
+    (check,) = _find(checks, DataCheckKind.DUPLICATE_KEY, "snapshots", "customer")
+    assert CheckedColumn("daily_snapshots", "customer") in check.checked_columns
+
+
+def test_levels_of_other_keys() -> None:
+    """A unique key has to be unique, and a natural key can be NULL."""
+    customers = _CUSTOMERS.replace(
+        "[{name: customer, type: primary, expr: customer_id}]",
+        "[{name: customer_row, type: primary, expr: id}, {name: customer, type: unique, expr: customer_id}]",
+    )
+    connection = _database(
+        "INSERT INTO customers VALUES (12, 1, 'US', '2026-01-03', 5)",
+        "INSERT INTO tiers VALUES (NULL, 'gold', '2026-01-01', NULL), (NULL, 'silver', '2026-01-01', NULL)",
+    )
+    customer = CheckedColumn("customers", "customer")
+    assert _run(_compiler(_ORDERS, customers), connection) == [
+        _Found(DataCheckKind.DUPLICATE_KEY, DataCheckLevel.FAIL, [customer], [(1, 2)])
+    ]
+    assert _run(_compiler(_ORDERS, _TIERS), connection) == [
+        _Found(DataCheckKind.NULL_KEY, DataCheckLevel.REPORT, [CheckedColumn("tiers", "customer")], [(None, 2)])
     ]
 
 
@@ -457,9 +758,10 @@ def test_invalid_manifest() -> None:  # noqa: D103
 
 def test_sql_for_each_engine(request: FixtureRequest, ehat_test_configuration: EhatTestConfiguration) -> None:
     """Show the SQL of one check of each kind. It's the same each time."""
+    sent_shipments = _SHIPMENTS.replace("MEASURES", _SENT_SHIPMENTS)
     sections = []
     for sql_engine in SqlEngine:
-        compiler = _compiler(_ORDERS, _CUSTOMERS, _TIERS, sql_engine=sql_engine)
+        compiler = _compiler(_ORDERS, _CUSTOMERS, _TIERS, sent_shipments, sql_engine=sql_engine)
         checks = data_checks(compiler)
         assert data_checks(compiler) == checks
         for check in checks:

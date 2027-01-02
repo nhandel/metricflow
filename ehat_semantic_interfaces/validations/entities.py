@@ -3,8 +3,8 @@ from __future__ import annotations
 import logging
 from typing import Generic, List, Optional, Sequence
 
-from ehat_semantic_interfaces.aggregated_dimensions import find_aggregated_dimensions
-from ehat_semantic_interfaces.protocols import Entity, SemanticManifestT, SemanticModel
+from ehat_semantic_interfaces.aggregated_dimensions import find_entities_without_need_for_model
+from ehat_semantic_interfaces.protocols import Entity, SemanticManifest, SemanticManifestT, SemanticModel
 from ehat_semantic_interfaces.references import SemanticModelElementReference, SemanticModelReference
 from ehat_semantic_interfaces.type_enums import EntityType
 from ehat_semantic_interfaces.validations.unique_valid_name import UniqueAndValidNameRule
@@ -82,7 +82,8 @@ class EntityRoleRule(SemanticManifestValidationRule[SemanticManifestT], Generic[
     """
 
     @staticmethod
-    def _find_problem(entity: Entity, semantic_models: Sequence[SemanticModel]) -> Optional[str]:
+    def _find_problem(entity: Entity, semantic_manifest: SemanticManifest) -> Optional[str]:
+        semantic_models = semantic_manifest.semantic_models
         if entity.related_name is not None:
             if entity.type is not EntityType.FOREIGN:
                 return f"has the type `{entity.type.value}`, but only a foreign entity can have a related name."
@@ -99,7 +100,7 @@ class EntityRoleRule(SemanticManifestValidationRule[SemanticManifestT], Generic[
             for other_model in semantic_models
             for other_entity in other_model.entities
             if other_entity.is_linkable_entity_type
-        } | {dimension.entity.name for dimension in find_aggregated_dimensions(semantic_models)}
+        } | find_entities_without_need_for_model(semantic_models, semantic_manifest.dimensions)
         if entity.name not in names_to_join_to:
             problem = "has a role, but no semantic model has a primary, unique or natural entity with that name."
             # e.g. `{name: buyer, role: user}` instead of `{name: user, role: buyer}`.
@@ -132,7 +133,7 @@ class EntityRoleRule(SemanticManifestValidationRule[SemanticManifestT], Generic[
         issues: List[ValidationIssue] = []
         for semantic_model in semantic_manifest.semantic_models:
             for entity in semantic_model.entities:
-                problem = EntityRoleRule._find_problem(entity=entity, semantic_models=semantic_manifest.semantic_models)
+                problem = EntityRoleRule._find_problem(entity=entity, semantic_manifest=semantic_manifest)
                 if problem is not None:
                     issues.append(
                         ValidationError(

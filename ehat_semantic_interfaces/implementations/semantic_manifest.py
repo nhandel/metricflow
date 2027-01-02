@@ -13,6 +13,9 @@ from ehat_semantic_interfaces.implementations.project_configuration import (
 )
 from ehat_semantic_interfaces.implementations.saved_query import PydanticSavedQuery
 from ehat_semantic_interfaces.implementations.semantic_model import PydanticSemanticModel
+from ehat_semantic_interfaces.implementations.top_level_dimension import (
+    PydanticTopLevelDimension,
+)
 from ehat_semantic_interfaces.protocols import ProtocolHint, SemanticManifest
 
 
@@ -27,6 +30,7 @@ class PydanticSemanticManifest(HashableBaseModel, ProtocolHint[SemanticManifest]
     metrics: List[PydanticMetric]
     project_configuration: PydanticProjectConfiguration
     saved_queries: List[PydanticSavedQuery] = Field(default_factory=list)
+    dimensions: List[PydanticTopLevelDimension] = Field(default_factory=list)
 
     def build_measure_name_to_model_and_measure_map(
         self,

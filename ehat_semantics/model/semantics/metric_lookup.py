@@ -132,7 +132,8 @@ class MetricLookup:
 
     @cached_property
     def _join_path_lookup(self) -> JoinPathLookup:
-        return JoinPathLookup(self._manifest_object_lookup.semantic_models)
+        semantic_manifest = self._manifest_object_lookup.semantic_manifest
+        return JoinPathLookup(semantic_manifest.semantic_models, semantic_manifest.dimensions)
 
     def get_simple_metrics(self, metric_reference: MetricReference) -> Sequence[Metric]:
         """Return the simple metrics that the metric is built from, or the metric itself if it's one.
@@ -340,10 +341,10 @@ class MetricLookup:
                 or aggregation_type is AggregationType.MAX
                 or aggregation_type is AggregationType.MEDIAN
                 or aggregation_type is AggregationType.PERCENTILE
-                # Metrics can't have these yet, see `MeasureAggregationRule`.
-                or aggregation_type is AggregationType.ANY
                 or aggregation_type is AggregationType.MIN_BY
                 or aggregation_type is AggregationType.MAX_BY
+                # Metrics can't have this, see `MeasureAggregationRule`.
+                or aggregation_type is AggregationType.ANY
             ):
                 return None
             else:

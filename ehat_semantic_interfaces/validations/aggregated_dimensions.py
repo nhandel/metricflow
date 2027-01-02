@@ -6,10 +6,11 @@ from typing import Dict, Generic, Iterable, List, Sequence, Set, Tuple
 
 from ehat_semantic_interfaces.aggregated_dimensions import (
     find_aggregated_dimensions,
+    find_dimensions_of_entities,
     find_foreign_entity,
     find_measure,
+    find_problem_with_row_key,
     find_reason_for_many_versions,
-    find_row_key,
 )
 from ehat_semantic_interfaces.protocols import Dimension, Measure, SemanticManifestT, SemanticModel
 from ehat_semantic_interfaces.references import MetricModelReference, SemanticModelElementReference
@@ -84,15 +85,8 @@ class AggregatedDimensionRule(SemanticManifestValidationRule[SemanticManifestT],
     def _find_repeated_names(semantic_manifest: SemanticManifestT) -> Iterable[ValidationIssue]:
         """Check that e.g. `order__is_gift` has one definition, as it's used for every table that has the key of an order."""
         name_to_models: Dict[Tuple[str, str], Set[str]] = defaultdict(set)
-        for semantic_model in semantic_manifest.semantic_models:
-            # A foreign entity isn't in the names of the semantic model's own dimensions, and only those can have a role.
-            entity_names = {entity.name for entity in semantic_model.entities if entity.type is not EntityType.FOREIGN}
-            if semantic_model.primary_entity is not None:
-                entity_names.add(semantic_model.primary_entity)
-            for dimension in semantic_model.dimensions:
-                if dimension.measure is None:
-                    for entity_name in entity_names:
-                        name_to_models[(entity_name, dimension.name)].add(semantic_model.name)
+        for names, dimensions in find_dimensions_of_entities(semantic_manifest.semantic_models).items():
+            name_to_models[names].update(semantic_model.name for semantic_model, _ in dimensions)
 
         for aggregated_dimension in find_aggregated_dimensions(semantic_manifest.semantic_models):
             entity_name = aggregated_dimension.entity.name
@@ -161,11 +155,9 @@ class AggregatedDimensionRule(SemanticManifestValidationRule[SemanticManifestT],
                 f"Measure `{measure.name}` has `agg: {agg.value}`, which isn't a time. Use `type: categorical`, or a measure "
                 "with `min`, `max`, `min_by` or `max_by`."
             )
-        if agg.uses_one_row and find_row_key(semantic_model) is None:
-            yield (
-                f"`{agg.value}` needs a primary or unique entity with a column in semantic model `{semantic_model.name}`, so "
-                "that it's always the same row if several have the same `order_by`."
-            )
+        row_key_problem = find_problem_with_row_key(agg, semantic_model)
+        if row_key_problem is not None:
+            yield row_key_problem
 
     @staticmethod
     def _find_settings_for_metrics(measure: Measure) -> Iterable[str]:

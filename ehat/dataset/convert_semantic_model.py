@@ -12,6 +12,7 @@ from ehat_semantics.instances import (
     DimensionInstance,
     EntityInstance,
     InstanceSet,
+    MetadataInstance,
     SimpleMetricInputInstance,
     TimeDimensionInstance,
 )
@@ -295,6 +296,38 @@ class SemanticModelToDataSetConverter:
                 )
 
         return simple_metric_instances, select_columns
+
+    def _convert_row_columns(
+        self, model_lookup: SimpleMetricModelObjectLookup, table_alias: str
+    ) -> Tuple[Sequence[MetadataInstance], Sequence[SqlSelectColumn]]:
+        """Return the columns that say which rows the metrics use, e.g. for the `where` of a measure. See `RowColumn`."""
+        row_columns = tuple(
+            dict.fromkeys(
+                row_column
+                for simple_metric_inputs in model_lookup.aggregation_configuration_to_simple_metric_inputs.values()
+                for simple_metric_input in simple_metric_inputs
+                for row_column in (
+                    simple_metric_input.where,
+                    simple_metric_input.order_by,
+                    simple_metric_input.row_key,
+                )
+                if row_column is not None
+            )
+        )
+        instances = tuple(
+            MetadataInstance(
+                associated_columns=(self._column_association_resolver.resolve_spec(row_column.spec),),
+                spec=row_column.spec,
+            )
+            for row_column in row_columns
+        )
+        return instances, tuple(
+            SqlSelectColumn(
+                expr=self._make_element_sql_expr(table_alias, row_column.sql, row_column.sql),
+                column_alias=instance.associated_column.column_name,
+            )
+            for row_column, instance in zip(row_columns, instances)
+        )
 
     def _convert_dimensions(
         self,
@@ -753,25 +786,13 @@ class SemanticModelToDataSetConverter:
         alias = _next_source_alias(semantic_model.name)
         value_column_name = _get_value_column_name(dimension)
         key_expr = self._make_element_sql_expr(alias, entity.name, entity.expr)
-        order_expr = self._make_element_sql_expr(alias, order_by, order_by)
-        descending = measure.agg is AggregationType.MAX_BY
         row_number_expr = SqlWindowFunctionExpression.create(
             sql_function=SqlWindowFunction.ROW_NUMBER,
             partition_by_args=(key_expr,),
-            order_by_args=(
-                # BigQuery doesn't document `NULLS LAST` for window functions, and the default differs between engines.
-                SqlWindowOrderByArgument(
-                    SqlCaseExpression.create(
-                        {SqlIsNullExpression.create(order_expr): SqlIntegerExpression.create(1)},
-                        else_expr=SqlIntegerExpression.create(0),
-                    ),
-                    # The default direction is a setting in DuckDB.
-                    descending=False,
-                ),
-                SqlWindowOrderByArgument(order_expr, descending=descending),
-                SqlWindowOrderByArgument(
-                    self._make_element_sql_expr(alias, row_key.name, row_key.expr), descending=descending
-                ),
+            order_by_args=SqlWindowOrderByArgument.create_for_one_row(
+                measure.agg,
+                order_expr=self._make_element_sql_expr(alias, order_by, order_by),
+                key_expr=self._make_element_sql_expr(alias, row_key.name, row_key.expr),
             ),
         )
         numbered_node = SqlSelectStatementNode.create(
@@ -808,6 +829,7 @@ class SemanticModelToDataSetConverter:
         all_dimension_instances: List[DimensionInstance] = []
         all_time_dimension_instances: List[TimeDimensionInstance] = []
         all_entity_instances: List[EntityInstance] = []
+        row_column_instances: Sequence[MetadataInstance] = ()
 
         all_select_columns: List[SqlSelectColumn] = []
         model_name = model_reference.semantic_model_name
@@ -823,6 +845,10 @@ class SemanticModelToDataSetConverter:
                 table_alias=from_source_alias,
             )
             all_simple_metric_input_instances.extend(simple_metric_input_instances)
+            all_select_columns.extend(select_columns)
+            row_column_instances, select_columns = self._convert_row_columns(
+                model_lookup=model_lookup, table_alias=from_source_alias
+            )
             all_select_columns.extend(select_columns)
 
         # Group by items in the semantic model can be accessed though a subset of the entities defined in the model.
@@ -908,6 +934,7 @@ class SemanticModelToDataSetConverter:
                 time_dimension_instances=tuple(all_time_dimension_instances),
                 entity_instances=tuple(all_entity_instances),
                 metric_instances=(),
+                metadata_instances=tuple(row_column_instances),
             ),
             sql_select_node=select_statement_node,
         )

@@ -15,6 +15,8 @@ from typing import NamedTuple, Optional, TypeAlias
 from ehat_semantics.dag.sequential_id import SequentialIdGenerator
 from ehat_semantics.instances import InstanceSet
 from ehat_semantics.model.semantics.semantic_model_join_evaluator import SemanticModelJoinEvaluator
+from ehat_semantics.model.semantics.simple_metric_input import RowColumn
+from ehat_semantics.semantic_graph.lookups.simple_metric_model_object_lookup import SimpleMetricModelObjectLookup
 from ehat_semantics.specs.dimension_spec import DimensionSpec
 from ehat_semantics.specs.time_dimension_spec import TimeDimensionSpec
 from ehat_semantics.sql.sql_exprs import (
@@ -51,6 +53,7 @@ from ehat.plan_conversion.to_sql_plan.sql_join_builder import SqlPlanJoinBuilder
 from ehat.sql.sql_plan import SqlPlanNode, SqlSelectColumn
 from ehat.sql.sql_select_node import SqlJoinDescription, SqlSelectStatementNode
 from ehat.sql.sql_table_node import SqlTableNode
+from ehat_semantic_interfaces.aggregated_dimensions import find_row_key
 from ehat_semantic_interfaces.protocols import Dimension, Entity, SemanticModel
 from ehat_semantic_interfaces.references import EntityReference, SemanticModelElementReference, TimeDimensionReference
 from ehat_semantic_interfaces.type_enums import EntityType
@@ -66,8 +69,11 @@ _ROW_COUNT = "row_count"
 _START = "valid_from"
 _END = "valid_to"
 _NEXT_START = "next_valid_from"
-# The column of the joined table in a check.
-_JOINED_COLUMN = "joined_value"
+# Columns in the subqueries of the checks. These names and the ones above are never from the manifest, so they can't clash.
+_JOINED_KEY = "joined_value"
+_PARTITION = "partition_value"
+# The dates and partitions that a join compares next to the key.
+_COMPARED = "compared_value"
 
 # Aliases of the tables in a check.
 _ROWS = "checked_rows"
@@ -97,7 +103,7 @@ class DataCheckLevel(enum.Enum):
 
     # A declared key isn't one, so numbers can be wrong.
     FAIL = "fail"
-    # The numbers are right, but some rows are in a group without a name, or not in any time range.
+    # No join counts a row twice, but some rows are in a group without a name, or not in any time range.
     REPORT = "report"
 
 
@@ -148,8 +154,8 @@ class _Source(NamedTuple):
     def relation(self) -> str:
         return SqlTable.from_node_relation(self.semantic_model.node_relation).sql
 
-    def read(self, names: Mapping[str, str]) -> SqlSelectStatementNode:
-        return _read_columns(self.data_set.checked_sql_select_node, self.relation, names)
+    def read(self, names: Mapping[str, str], where_name: Optional[str] = None) -> SqlSelectStatementNode:
+        return _read_columns(self.data_set.checked_sql_select_node, self.relation, names, where_name)
 
     def get_expr(self, dimension_name: str) -> str:
         (dimension,) = (item for item in self.semantic_model.dimensions if item.name == dimension_name)
@@ -164,6 +170,24 @@ class _Source(NamedTuple):
         )
 
 
+class _MetricDate(NamedTuple):
+    """A date that metrics use, and the rows that they use it for."""
+
+    # The name of the time dimension.
+    name: str
+    # The `where` of the measure. `None` for all rows.
+    where: Optional[RowColumn]
+
+    @property
+    def where_name(self) -> Optional[str]:
+        """The column in the data set of the semantic model that says whether a row is used."""
+        return self.where.spec.element_name if self.where is not None else None
+
+    def describe_rows(self, relation: str) -> str:
+        """e.g. `the rows of orders with `status = 'shipped'``."""
+        return f"the rows of {relation} with `{self.where.sql}`" if self.where is not None else relation
+
+
 class _Join(NamedTuple):
     """A join that a query can use, from any row of `left` to at most one row of `right`."""
 
@@ -174,7 +198,7 @@ class _Join(NamedTuple):
 
 
 def data_checks(compiler: EhatCompiler) -> tuple[DataCheck, ...]:
-    """Return a check for each thing that the joins between the tables of a manifest rely on.
+    """Return checks for what the joins between the tables of a manifest rely on. The README says what they leave out.
 
     This only writes SQL. Run each query, and look at `level` if it returns rows. Raises an `EhatQueryError` if the
     manifest isn't valid.
@@ -207,10 +231,13 @@ def _key_column(data_set: SqlDataSet, entity: Entity) -> str:
     return column.column_name
 
 
-def _read_columns(source: SqlSelectStatementNode, relation: str, names: Mapping[str, str]) -> SqlSelectStatementNode:
+def _read_columns(
+    source: SqlSelectStatementNode, relation: str, names: Mapping[str, str], where_name: Optional[str] = None
+) -> SqlSelectStatementNode:
     """Read only some columns of a semantic model, and rename them from the values to the keys of `names`.
 
-    Semantic models can have other names for the same column. With the same names, they have the same SQL.
+    Semantic models can have other names for the same column. With the same names, they have the same SQL. `where_name` is a
+    column that is true for the rows to read.
     """
     name_to_expr = {column.column_alias: column.expr for column in source.select_columns}
     return SqlSelectStatementNode.create(
@@ -218,6 +245,7 @@ def _read_columns(source: SqlSelectStatementNode, relation: str, names: Mapping[
         select_columns=tuple(SqlSelectColumn(name_to_expr[old_name], name) for name, old_name in names.items()),
         from_source=source.from_source,
         from_source_alias=source.from_source_alias,
+        where=name_to_expr[where_name] if where_name is not None else None,
     )
 
 
@@ -264,11 +292,12 @@ def _filter_rows(source: SqlSelectStatementNode, where: SqlExpressionNode) -> Sq
 
 
 def _select_duplicates(source: SqlPlanNode, partition_names: Sequence[str] = ()) -> SqlSelectStatementNode:
-    """Return the keys that several rows have. Rows without a key aren't duplicates, as no join finds them."""
+    """Return the keys that several rows have. Without a key or a partition, no join finds the rows, so they're fine."""
+    names = (_KEY, *partition_names)
     return _filter_rows(
-        _select_groups(source, (_KEY, *partition_names)),
+        _select_groups(source, names),
         _and(
-            _is_not_null(_GROUPS, _KEY),
+            *(_is_not_null(_GROUPS, name) for name in names),
             SqlComparisonExpression.create(
                 _column(_GROUPS, _ROW_COUNT), SqlComparison.GREATER_THAN, SqlIntegerExpression.create(1)
             ),
@@ -284,9 +313,7 @@ def _select_nulls(source: SqlPlanNode, name: str) -> SqlSelectStatementNode:
 def _select_unmatched(source: SqlPlanNode, name: str, join: SqlJoinDescription) -> SqlSelectStatementNode:
     """Return the values that the join finds no row for. A value that is NULL isn't meant to have one."""
     return _filter_rows(
-        _select_groups(
-            source, (name,), joins=(join,), where=SqlIsNullExpression.create(_column(_JOINED, _JOINED_COLUMN))
-        ),
+        _select_groups(source, (name,), joins=(join,), where=SqlIsNullExpression.create(_column(_JOINED, _JOINED_KEY))),
         _is_not_null(_GROUPS, name),
     )
 
@@ -297,7 +324,7 @@ def _select_overlaps(source: SqlPlanNode, partition_names: Sequence[str]) -> Sql
     A join matches rows with `valid_from <= date AND (date < valid_to OR valid_to IS NULL)`. So a row can start
     on the day that the one before it ends, a row without an end is valid forever, and a row that ends before it starts
     is never valid. Without the rows that are never valid, two rows of a key can only overlap if a row also overlaps
-    with the next one.
+    with the next one. If it also overlaps with later ones, this only returns the next one.
     """
     start, end = _column(_ROWS, _START), _column(_ROWS, _END)
     names = (_KEY, *partition_names)
@@ -322,7 +349,7 @@ def _select_overlaps(source: SqlPlanNode, partition_names: Sequence[str]) -> Sql
             ),
         ),
         _and(
-            _is_not_null(_GROUPS, _KEY),
+            *(_is_not_null(_GROUPS, name) for name in names),
             # A row without a start is never valid. Engines sort it before or after all others.
             _is_not_null(_GROUPS, _START),
             _is_not_null(_GROUPS, _NEXT_START),
@@ -355,12 +382,18 @@ class _DataCheckBuilder:
                 manifest.semantic_models, self._planner.source_node_set.source_nodes_for_group_by_item_queries
             )
         )
-        # The dates of the metrics in each semantic model.
         self._model_name_to_metric_dates = {
-            lookup.semantic_model.name: tuple(lookup.aggregation_time_dimension_name_to_simple_metric_inputs)
+            lookup.semantic_model.name: tuple(self._find_metric_dates(lookup))
             for lookup in self._planner.lookup.manifest_object_lookup.simple_metric_model_lookups
         }
         self._calendars = tuple(TimeSpineSource.build_standard_time_spine_sources(manifest).values())
+
+    @staticmethod
+    def _find_metric_dates(lookup: SimpleMetricModelObjectLookup) -> Iterator[_MetricDate]:
+        for date_name, metric_inputs in lookup.aggregation_time_dimension_name_to_simple_metric_inputs.items():
+            conditions = dict.fromkeys(metric_input.where for metric_input in metric_inputs)
+            # If a metric uses all rows, they include the ones of the other metrics.
+            yield from (_MetricDate(date_name, where) for where in ((None,) if None in conditions else conditions))
 
     def build(self) -> tuple[DataCheck, ...]:
         """Render the checks. The ones with the same SQL are combined."""
@@ -412,10 +445,6 @@ class _DataCheckBuilder:
                     SemanticModelElementReference.create_from_references(left_reference, left_entity.reference)
                 )
                 for right, right_entity in key_to_tables.get(joined_entity, ()):
-                    # The same entity in the same table leads to the same row. With a role, it's another row.
-                    is_same_row = left is right and left_entity.reference == joined_entity
-                    if is_same_row or right_entity.type is EntityType.FOREIGN:
-                        continue
                     if evaluator.is_valid_semantic_model_join(
                         left_reference, right.semantic_model.reference, left_entity.reference
                     ):
@@ -438,19 +467,34 @@ class _DataCheckBuilder:
 
     def _find_partitions_of_key(
         self, source: _Source, entity: Entity, joins: Sequence[_Join]
-    ) -> Sequence[tuple[_PartitionSpec, ...]]:
+    ) -> Sequence[Sequence[_PartitionSpec]]:
         """Return the partitions that a key has to be unique in.
 
         e.g. a table with a row per user and day is joined by user and day to a table that has the same partition, but
         only by user to a table without it. If the key is unique by user, it's also unique by user and day, so that's
         one check.
+
+        This only looks at joins from the rows of a metric. They can go through another table, and the last one is then joined
+        by the partitions of both tables before it.
         """
-        candidates = {
-            self._get_partitions(join.left, source)
-            for join in joins
-            if join.right is source and join.right_entity == entity
-        } or {self._get_partitions(source, source)}
-        return sorted((item for item in candidates if not any(set(other) < set(item) for other in candidates)), key=str)
+        candidates = set()
+        for join in joins:
+            if join.right is not source or join.right_entity != entity:
+                continue
+            partitions = self._get_partitions(join.left, source)
+            if join.left.semantic_model.name in self._model_name_to_metric_dates:
+                candidates.add(frozenset(partitions))
+            candidates.update(
+                frozenset((*partitions, *self._get_partitions(previous_join.left, source)))
+                for previous_join in joins
+                if previous_join.right is join.left
+                and previous_join.left.semantic_model.name in self._model_name_to_metric_dates
+            )
+        if len(candidates) == 0:
+            candidates.add(frozenset(self._get_partitions(source, source)))
+        return sorted(
+            (sorted(item, key=str) for item in candidates if not any(other < item for other in candidates)), key=str
+        )
 
     def _check_keys(self, joins: Sequence[_Join]) -> Iterator[_Check]:
         """Check the keys that other tables are joined to. A `primary_entity` has no column, so nothing joins to it."""
@@ -463,20 +507,46 @@ class _DataCheckBuilder:
                     yield self._check_one_row(source, entity, item, partitions)
                 yield _Check(
                     kind=DataCheckKind.NULL_KEY,
-                    # Joins never find a row without a key. Only a primary key says that there is none.
-                    level=DataCheckLevel.FAIL if entity.type is EntityType.PRIMARY else DataCheckLevel.REPORT,
+                    level=DataCheckLevel.FAIL
+                    if self._needs_value(source.semantic_model, entity)
+                    else DataCheckLevel.REPORT,
                     relation=source.relation,
                     column=item,
                     description=f"`{_expr(entity)}` in {source.relation} is never NULL.",
                     node=_select_nulls(source.read({_KEY: _key_column(source.data_set, entity)}), _KEY),
                 )
 
+    def _needs_value(self, semantic_model: SemanticModel, entity: Entity) -> bool:
+        """Return whether a row without the key is an error.
+
+        Joins never find such a row, so a unique key can be NULL on purpose. But `min_by` and `max_by` can use the key to decide
+        between rows with the same `order_by`. If two of them have no key, the result can be the value of either one.
+        """
+        return entity.type is EntityType.PRIMARY or (
+            entity == find_row_key(semantic_model)
+            and (
+                any(measure.agg.uses_one_row for measure in semantic_model.measures)
+                or any(
+                    params.agg.uses_one_row
+                    for metric in self._planner.manifest.metrics
+                    if (params := metric.type_params.metric_aggregation_params) is not None
+                    and params.semantic_model == semantic_model.name
+                )
+            )
+        )
+
     def _check_one_row(
         self, source: _Source, entity: Entity, item: CheckedColumn, partitions: Sequence[_PartitionSpec]
     ) -> _Check:
         """Check that a join finds at most one row."""
-        partition_names = [self._planner.column_resolver.resolve_spec(spec).column_name for spec in partitions]
-        names = {_KEY: _key_column(source.data_set, entity), **{name: name for name in partition_names}}
+        partition_names = tuple(f"{_PARTITION}_{number + 1}" for number in range(len(partitions)))
+        names = {
+            _KEY: _key_column(source.data_set, entity),
+            **{
+                name: self._planner.column_resolver.resolve_spec(spec).column_name
+                for name, spec in zip(partition_names, partitions)
+            },
+        }
         same_values = f"`{_expr(entity)}`" + "".join(
             f" and the same `{source.get_expr(spec.element_name)}`" for spec in partitions
         )
@@ -543,25 +613,21 @@ class _DataCheckBuilder:
                 # The row depends on the date of the metric.
                 for date in dates:
                     yield self._check_foreign_key(join, date)
-            elif (
-                join.left.relation != join.right.relation
-                or _expr(join.left_entity) != _expr(join.right_entity)
-                or self._get_partitions(join.left, join.right)
-            ):
+            elif (join.left.relation, _expr(join.left_entity)) != (join.right.relation, _expr(join.right_entity)):
+                # If it's the same column of the same table, there's always a row.
                 yield self._check_foreign_key(join, None)
-            # Otherwise, it's the same column of the same table, so there's always a row.
 
-    def _check_foreign_key(self, join: _Join, date: Optional[str]) -> _Check:
+    def _check_foreign_key(self, join: _Join, date: Optional[_MetricDate]) -> _Check:
         """Use the same join as a query, by the partitions as well, and by the date of the metric if there is one."""
         left, left_entity, right, right_entity = join
         left_data_set = left.data_set
-        words = ""
+        words, rows = "", left.relation
         if date is not None:
             # This adds `metric_time`.
             left_data_set = self._planner.node_output_resolver.get_output_data_set(
-                MetricTimeDimensionTransformNode.create(left.read_node, TimeDimensionReference(date))
+                MetricTimeDimensionTransformNode.create(left.read_node, TimeDimensionReference(date.name))
             )
-            words = f" that is valid at `{left.get_expr(date)}`"
+            words, rows = f" that is valid at `{left.get_expr(date.name)}`", date.describe_rows(left.relation)
         words += "".join(
             f" and has the same `{right.get_expr(spec.element_name)}`" for spec in self._get_partitions(left, right)
         )
@@ -584,40 +650,33 @@ class _DataCheckBuilder:
         assert sql_join.on_condition is not None
         left_key = SqlColumnReference(_ROWS, _key_column(left_data_set, left_entity))
         right_key = SqlColumnReference(_JOINED, _key_column(right.data_set, right_entity))
-        # The columns of the join, e.g. the dates and the partitions.
-        columns = [expr.col_ref for expr in sql_join.on_condition.lineage.column_reference_exprs]
-        names_by_table = {
-            key.table_alias: {
-                name: key.column_name,
-                **{
-                    column.column_name: column.column_name
-                    for column in columns
-                    if column.table_alias == key.table_alias
-                },
-            }
-            for key, name in ((left_key, _KEY), (right_key, _JOINED_COLUMN))
-        }
-        for key in (left_key, right_key):
-            del names_by_table[key.table_alias][key.column_name]
+        other_columns = [expr.col_ref for expr in sql_join.on_condition.lineage.column_reference_exprs]
+        names_by_table: dict[str, dict[str, str]] = {_ROWS: {}, _JOINED: {}}
+        replacements: dict[SqlColumnReference, SqlExpressionNode] = {}
+        for number, column in enumerate(dict.fromkeys((left_key, right_key, *other_columns))):
+            name = {left_key: _KEY, right_key: _JOINED_KEY}.get(column, f"{_COMPARED}_{number}")
+            names_by_table[column.table_alias][name] = column.column_name
+            replacements[column] = _column(column.table_alias, name)
         return _Check(
             kind=DataCheckKind.UNMATCHED_FOREIGN_KEY,
             level=DataCheckLevel.REPORT,
             relation=left.relation,
             column=CheckedColumn(left.semantic_model.name, left_entity.reference.element_name),
-            description=f"Each `{_expr(left_entity)}` in {left.relation} is the `{_expr(right_entity)}` of a row in "
+            description=f"Each `{_expr(left_entity)}` in {rows} is the `{_expr(right_entity)}` of a row in "
             f"{right.relation}{words}.",
             node=_select_unmatched(
-                _read_columns(left_data_set.checked_sql_select_node, left.relation, names_by_table[_ROWS]),
+                _read_columns(
+                    left_data_set.checked_sql_select_node,
+                    left.relation,
+                    names_by_table[_ROWS],
+                    date.where_name if date is not None else None,
+                ),
                 _KEY,
                 SqlJoinDescription(
                     right_source=right.read(names_by_table[_JOINED]),
                     right_source_alias=_JOINED,
                     join_type=sql_join.join_type,
-                    on_condition=sql_join.on_condition.rewrite(
-                        SqlColumnReplacements(
-                            {left_key: _column(_ROWS, _KEY), right_key: _column(_JOINED, _JOINED_COLUMN)}
-                        )
-                    ),
+                    on_condition=sql_join.on_condition.rewrite(SqlColumnReplacements(replacements)),
                 ),
             ),
         )
@@ -626,29 +685,35 @@ class _DataCheckBuilder:
         """Totals include rows without a date, but no time range does."""
         for source in self._sources:
             for date in self._model_name_to_metric_dates.get(source.semantic_model.name, ()):
-                spec = min(source.get_date_specs(date), key=lambda item: item.base_granularity_sort_key)
+                spec = min(source.get_date_specs(date.name), key=lambda item: item.base_granularity_sort_key)
                 yield _Check(
                     kind=DataCheckKind.NULL_DATE,
                     level=DataCheckLevel.REPORT,
                     relation=source.relation,
-                    column=CheckedColumn(source.semantic_model.name, date),
-                    description=f"`{source.get_expr(date)}` in {source.relation} is never NULL.",
+                    column=CheckedColumn(source.semantic_model.name, date.name),
+                    description=f"`{source.get_expr(date.name)}` in {date.describe_rows(source.relation)} is never NULL.",
                     node=_select_nulls(
-                        source.read({_DATE: self._planner.column_resolver.resolve_spec(spec).column_name}), _DATE
+                        source.read(
+                            {_DATE: self._planner.column_resolver.resolve_spec(spec).column_name}, date.where_name
+                        ),
+                        _DATE,
                     ),
                 )
 
     def _check_calendar_dates(self) -> Iterator[_Check]:
-        """Check all dates, since each can be grouped by a custom period, such as `order__shipped_at__fiscal_month`."""
+        """Check the dates in the tables, as each can be grouped by a period such as `order__shipped_at__fiscal_month`.
+
+        The ones that are calculated from many rows aren't in a table.
+        """
         for calendar in self._calendars:
             if not calendar.custom_granularities:
                 continue
             join = SqlJoinDescription(
-                right_source=_read_calendar(calendar, _JOINED_COLUMN),
+                right_source=_read_calendar(calendar, _JOINED_KEY),
                 right_source_alias=_JOINED,
                 join_type=SqlJoinType.LEFT_OUTER,
                 on_condition=SqlComparisonExpression.create(
-                    _column(_ROWS, _DATE), SqlComparison.EQUALS, _column(_JOINED, _JOINED_COLUMN)
+                    _column(_ROWS, _DATE), SqlComparison.EQUALS, _column(_JOINED, _JOINED_KEY)
                 ),
             )
             for source in self._sources:

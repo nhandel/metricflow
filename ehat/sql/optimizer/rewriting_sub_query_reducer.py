@@ -116,8 +116,11 @@ class SqlRewritingSubQueryReducerVisitor(SqlPlanNodeVisitor[SqlPlanNode]):
     Unlike SqlSubQueryReducerVisitor, this will re-write expressions to realize more reductions.
     """
 
-    def __init__(self, has_ambiguous_alias_resolution: bool = False) -> None:  # noqa: D107
+    def __init__(  # noqa: D107
+        self, has_ambiguous_alias_resolution: bool = False, use_column_alias_in_group_bys: bool = False
+    ) -> None:
         self._has_ambiguous_alias_resolution = has_ambiguous_alias_resolution
+        self._use_column_alias_in_group_bys = use_column_alias_in_group_bys
 
     def _reduce_parents(
         self,
@@ -499,6 +502,23 @@ class SqlRewritingSubQueryReducerVisitor(SqlPlanNodeVisitor[SqlPlanNode]):
                 for column in from_source_node_as_select_node.select_columns
             ):
                 return False
+
+            # With `GROUP BY month`, BigQuery only allows the whole expression of `month` in the SELECT, and not a formula with
+            # it, e.g. `CASE WHEN DATE_TRUNC(ds, month) > '2020-01-01' THEN SUM(a) END`.
+            if self._use_column_alias_in_group_bys:
+                calculated_group_by_names = {
+                    column.column_alias
+                    for column in from_source_node_as_select_node.select_columns
+                    if not column.expr.as_column_reference_expression
+                    and any(column.expr.matches(x.expr) for x in from_source_node_as_select_node.group_bys)
+                }
+                if any(
+                    column.col_ref.column_name in calculated_group_by_names
+                    for select in node.select_columns
+                    if not select.expr.as_column_reference_expression
+                    for column in select.expr.lineage.column_reference_exprs
+                ):
+                    return False
 
             # After joining metrics, only the formula of a user stays readable, e.g. `a - b` -> `MAX(x.a) - MAX(y.b)`. The
             # division for a ratio has casts as well.
@@ -1108,6 +1128,7 @@ class SqlRewritingSubQueryReducer(SqlPlanOptimizer):
         result = node.accept(
             SqlRewritingSubQueryReducerVisitor(
                 has_ambiguous_alias_resolution=self._has_ambiguous_alias_resolution,
+                use_column_alias_in_group_bys=self._use_column_alias_in_group_bys,
             )
         )
         if self._use_column_alias_in_group_bys:
