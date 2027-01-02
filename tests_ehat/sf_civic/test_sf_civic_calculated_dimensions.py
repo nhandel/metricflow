@@ -220,7 +220,31 @@ def _own_max_by(model_name: str, **settings: object) -> Mapping[str, object]:
             "isn't valid. `period_agg: average` isn't available for `max_by`",
         ),
         (
+            {
+                "type": "cumulative",
+                "type_params": {
+                    "fill_nulls_with": 0,
+                    "cumulative_type_params": {"metric": {"name": "last_issued_permit_cost"}},
+                },
+            },
+            "isn't valid. `fill_nulls_with` isn't available for `max_by`",
+        ),
+        (
+            {
+                "type": "simple",
+                "type_params": {
+                    "measure": {"name": "passed_inspections"},
+                    "metric_aggregation_params": {"semantic_model": "building_permits", "agg": "count"},
+                },
+            },
+            "can't use measure `passed_inspections`. Its `where` is for the rows of semantic model `dbi_inspection_lines`",
+        ),
+        (
             _own_max_by("building_permits", agg_params={}),
+            "isn't valid. `max_by` needs an `order_by`",
+        ),
+        (
+            _own_max_by("building_permits", agg_params={"order_by": " "}),
             "isn't valid. `max_by` needs an `order_by`",
         ),
         (_own_max_by("building_permits", where="is_issued = 1"), "isn't valid. `where` is only for measures"),

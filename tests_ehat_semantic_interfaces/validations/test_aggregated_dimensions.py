@@ -66,9 +66,9 @@ metric:
 
 
 def _build(
-    measure: str, dimension: str, old: str = "", new: str = "", is_transformed: bool = False
+    measure: str, dimension: str, old: str = "", new: str = "", is_transformed: bool = False, metric_yaml: str = ""
 ) -> SemanticManifestBuildResult:
-    yaml = _YAML.replace("$measure", measure).replace("$dimension", dimension)
+    yaml = _YAML.replace("$measure", measure).replace("$dimension", dimension) + metric_yaml
     if old not in yaml:
         pytest.fail(f"{old} isn't in the YAML")
     return parse_yaml_files_to_validation_ready_semantic_manifest(
@@ -520,12 +520,29 @@ def test_invalid_dimensions(measure: str, dimension: str, message: str, is_trans
             "`max` can't have an `order_by`. That's only for `min_by` and `max_by`.",
         ),
         ("agg: any", "`any` needs an `expr` with a condition, such as `tag_name = 'gift'`."),
+        *(
+            (
+                f"agg: min_by, expr: tag_name, agg_params: {{order_by: {empty}}}",
+                "`min_by` needs an `order_by` in `agg_params`, such as the column with the time of the row.",
+            )
+            for empty in ("''", "' '")
+        ),
+        *(
+            (
+                f"agg: count, where: {empty}",
+                "The `where` is empty. Add a condition, such as `tag_name = 'gift'`, or leave it out.",
+            )
+            for empty in ("''", "' '")
+        ),
     ),
 )
-def test_invalid_measures(dimension: str, measure: str, message: str) -> None:
-    """These are errors whether or not a dimension uses the measure."""
-    manifest = _build(f"{{name: some_measure, {measure}}}", dimension, is_transformed=True).semantic_manifest
-    assert _find_problems(manifest) == [f"{_MEASURE_START}{message}"]
+@pytest.mark.parametrize("metric_yaml", ("", _TAG_METRIC))
+def test_invalid_measures(metric_yaml: str, dimension: str, measure: str, message: str) -> None:
+    """These are errors whether or not a dimension or a metric uses the measure."""
+    manifest = _build(
+        f"{{name: some_measure, {measure}}}", dimension, _LAST_LINE, f"{_LAST_LINE}{metric_yaml}", is_transformed=True
+    ).semantic_manifest
+    assert [x for x in _find_problems(manifest) if not x.endswith(_ANY)] == [f"{_MEASURE_START}{message}"]
 
 
 @pytest.mark.parametrize("percentile", ("0", "1", "-0.1", "90", ".nan"))
@@ -617,9 +634,12 @@ def test_measure_with_create_metric(measure: str, message: str, metric_name: str
     "aggregation, message",
     (
         ("agg: any", _ANY),
-        (
-            "agg: min_by",
-            "`min_by` needs an `order_by` in `agg_params`, such as the column with the time of the row.",
+        *(
+            (
+                f"agg: min_by{agg_params}",
+                "`min_by` needs an `order_by` in `agg_params`, such as the column with the time of the row.",
+            )
+            for agg_params in ("", ", agg_params: {order_by: ''}", ", agg_params: {order_by: ' '}")
         ),
         (
             "agg: max_by, agg_params: {order_by: tagged_at}, non_additive_dimension: {name: tagged_at}",
@@ -671,6 +691,33 @@ def test_own_aggregation_next_to_measure(
         f"{{name: some_measure, {measure}}}", _IS_GIFT, _LAST_LINE, f"{_LAST_LINE}{metric_yaml}", is_transformed
     ).semantic_manifest
     assert _find_problems(manifest) == expected_problems
+
+
+@pytest.mark.parametrize("is_transformed", (False, True))
+def test_own_aggregation_of_another_model(is_transformed: bool) -> None:
+    """The `where` of the measure is for the rows of its own table, which can have columns with the same names."""
+    own_aggregation = "metric_aggregation_params: {semantic_model: orders, agg: count, agg_time_dimension: ordered_at}"
+    metric_yaml = _TAG_METRIC.replace("some_measure}", f"some_measure, expr: '1', {own_aggregation}}}")
+    for where, expected_problems in (
+        (
+            ", where: weight > 1",
+            [
+                "Metric `some_metric` can't use measure `some_measure`. Its `where` is for the rows of semantic model `tags`, "
+                "and the metric has its own aggregation of `orders`."
+            ],
+        ),
+        # This isn't useful, but it was already possible.
+        ("", []),
+    ):
+        manifest = _build(
+            f"{{name: some_measure, agg: count{where}}}",
+            _IS_GIFT,
+            _ORDERS,
+            f"{_ORDERS}\n  dimensions: [{{name: ordered_at, {_TIME}}}]",
+            is_transformed,
+            metric_yaml,
+        ).semantic_manifest
+        assert _find_problems(manifest) == expected_problems
 
 
 def test_where_in_metric() -> None:
@@ -792,6 +839,26 @@ def test_metric_on_rows_that_cannot_be_used(
             for metric_yaml in (_TAG_METRIC, _TO_DATE_METRIC)
         ),
         (_OWN_LAST_WEIGHT_METRIC, "    expr: weight\n", "    expr: weight\n    fill_nulls_with: 0\n", _NO_FILL),
+        # A cumulative metric can name a measure, a metric with its own aggregation, or a metric on a measure.
+        (_TO_DATE_METRIC, "{measure: some_measure}", "{fill_nulls_with: 0, measure: some_measure}", _NO_FILL),
+        (
+            _OWN_LAST_WEIGHT_TO_DATE_METRIC,
+            "{cumulative_type_params: {metric:",
+            "{fill_nulls_with: 0, cumulative_type_params: {metric:",
+            _NO_FILL,
+        ),
+        *(
+            (
+                _TAG_METRIC.replace("some_metric", "last_weight") + _TO_DATE_METRIC,
+                "type: cumulative\n  type_params: {measure: some_measure}",
+                f"type: cumulative\n  type_params: {{{settings}}}",
+                message,
+            )
+            for settings, message in (
+                ("fill_nulls_with: 0, cumulative_type_params: {metric: {name: last_weight}}", _NO_FILL),
+                ("cumulative_type_params: {metric: {name: last_weight}, period_agg: average}", _NO_AVERAGE),
+            )
+        ),
         (
             _TO_DATE_METRIC,
             "{measure: some_measure}",

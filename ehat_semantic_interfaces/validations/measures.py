@@ -354,20 +354,16 @@ class MeasureAggregationRule(SemanticManifestValidationRule[SemanticManifestT], 
         name_to_metric = {metric.name: metric for metric in semantic_manifest.metrics}
         for metric in semantic_manifest.metrics:
             measures = MeasureAggregationRule._get_measures(metric, reference_to_measure)
-            problems = [
-                *MeasureAggregationRule._find_problems_with_metric(metric, measures, name_to_model),
-                *MeasureAggregationRule._find_problems_with_one_row(metric, measures),
-            ]
+            # A cumulative metric has a `metric` or a `measure`, and after loading both.
             cumulative_params = metric.type_params.cumulative_type_params
-            if cumulative_params is not None and cumulative_params.period_agg is PeriodAggregation.AVERAGE:
-                # It has a `metric` or a `measure`, and after loading both.
-                metric_input = cumulative_params.metric
-                input_metric = name_to_metric.get(metric_input.name, metric) if metric_input is not None else metric
-                agg = MeasureAggregationRule._find_one_row_aggregation(
-                    input_metric, MeasureAggregationRule._get_measures(input_metric, reference_to_measure)
-                )
-                if agg is not None:
-                    problems.append(f"isn't valid. `period_agg: average` isn't available for `{agg.value}`.")
+            metric_input = cumulative_params.metric if cumulative_params is not None else None
+            input_metric = name_to_metric.get(metric_input.name, metric) if metric_input is not None else metric
+            one_row_agg = MeasureAggregationRule._find_one_row_aggregation(
+                input_metric, MeasureAggregationRule._get_measures(input_metric, reference_to_measure)
+            )
+            problems = [*MeasureAggregationRule._find_problems_with_metric(metric, measures, name_to_model)]
+            if one_row_agg is not None:
+                problems.extend(MeasureAggregationRule._find_problems_with_one_row(metric, one_row_agg))
             issues.extend(
                 ValidationError(
                     context=MetricContext(
@@ -389,6 +385,8 @@ class MeasureAggregationRule(SemanticManifestValidationRule[SemanticManifestT], 
             yield f"`{agg.value}` can't have an `order_by`. That's only for `min_by` and `max_by`."
         if agg is AggregationType.ANY and measure.expr is None:
             yield "`any` needs an `expr` with a condition, such as `tag_name = 'gift'`."
+        if measure.where is not None and not measure.where.strip():
+            yield "The `where` is empty. Add a condition, such as `tag_name = 'gift'`, or leave it out."
         if measure.create_metric:
             for problem in SharedMeasureAndMetricHelpers.find_problems_for_metrics(
                 agg, measure.non_additive_dimension, semantic_model
@@ -416,15 +414,16 @@ class MeasureAggregationRule(SemanticManifestValidationRule[SemanticManifestT], 
         return next((agg for agg in aggs if agg.uses_one_row), None)
 
     @staticmethod
-    def _find_problems_with_one_row(metric: Metric, measures: Sequence[Tuple[SemanticModel, Measure]]) -> Iterable[str]:
-        agg = MeasureAggregationRule._find_one_row_aggregation(metric, measures)
-        if agg is None:
-            return
+    def _find_problems_with_one_row(metric: Metric, agg: AggregationType) -> Iterable[str]:
+        """Check the settings that a metric can't have if it, or the metric that it reads, uses `min_by` or `max_by`."""
         input_measure = metric.type_params.measure
         if metric.type_params.fill_nulls_with is not None or (
             input_measure is not None and input_measure.fill_nulls_with is not None
         ):
             yield f"isn't valid. `fill_nulls_with` isn't available for `{agg.value}`, as no row has that value."
+        cumulative_params = metric.type_params.cumulative_type_params
+        if cumulative_params is not None and cumulative_params.period_agg is PeriodAggregation.AVERAGE:
+            yield f"isn't valid. `period_agg: average` isn't available for `{agg.value}`."
 
     @staticmethod
     def _find_problems_with_metric(
@@ -449,7 +448,7 @@ class MeasureAggregationRule(SemanticManifestValidationRule[SemanticManifestT], 
         if aggregation_params is None:
             return
         agg = aggregation_params.agg
-        # If it doesn't exist, that's an error in `MetricAggregationParamsInForSimpleMetricsRule`.
+        # If it doesn't exist, there are no rows to check, and a query for the metric fails.
         metric_model = name_to_model.get(aggregation_params.semantic_model)
         if metric_model is not None:
             for problem in SharedMeasureAndMetricHelpers.find_problems_for_metrics(
@@ -457,6 +456,12 @@ class MeasureAggregationRule(SemanticManifestValidationRule[SemanticManifestT], 
             ):
                 if problem not in problems_of_measures:
                     yield f"isn't valid. {problem}"
+            for semantic_model, measure in measures:
+                if measure.where is not None and semantic_model.name != metric_model.name:
+                    yield (
+                        f"can't use measure `{measure.name}`. Its `where` is for the rows of semantic model "
+                        f"`{semantic_model.name}`, and the metric has its own aggregation of `{metric_model.name}`."
+                    )
         if aggregation_params.where is not None and aggregation_params.where not in {x.where for _, x in measures}:
             yield "isn't valid. `where` is only for measures. Use a `filter` in the metric instead."
         if MeasureAggregationRule._lacks_order_by(agg, aggregation_params.agg_params) and not any(
@@ -470,7 +475,9 @@ class MeasureAggregationRule(SemanticManifestValidationRule[SemanticManifestT], 
 
     @staticmethod
     def _lacks_order_by(agg: AggregationType, agg_params: Optional[MeasureAggregationParameters]) -> bool:
-        return agg.uses_one_row and (agg_params is None or agg_params.order_by is None)
+        return agg.uses_one_row and (
+            agg_params is None or agg_params.order_by is None or not agg_params.order_by.strip()
+        )
 
     @staticmethod
     def _has_unused_order_by(agg: AggregationType, agg_params: Optional[MeasureAggregationParameters]) -> bool:

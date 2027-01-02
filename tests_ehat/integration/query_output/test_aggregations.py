@@ -781,6 +781,13 @@ def test_metric_with_where(
         ("large_payments", "has_large_payment", "revenue"),
         ("customer", "customer__number_of_items"),
     )
+    # Order 1 isn't large, so only the metric for all orders has it.
+    _check_rows(
+        other_engine,
+        ((1, None, None, 10), (2, 1, 1, 20), (3, 1, 1, 40), (4, 1, 1, 80), (5, 1, 1, 160)),
+        ("large_payments", "has_large_payment", "revenue"),
+        ("order",),
+    )
 
 
 def test_same_sql_after_loading_again() -> None:

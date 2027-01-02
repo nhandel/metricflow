@@ -80,6 +80,7 @@ class WindowBeforeAggregationSqlBuilder:
         self._source_columns = source_node.select_columns
         self._has_percentile_for_group_by = has_percentile_for_group_by
         self._window_columns: list[SqlSelectColumn] = []
+        self._description = "Calculate Percentiles"
         self._used_names = {column.column_alias.lower() for column in self._source_columns}
 
     @cached_property
@@ -99,7 +100,7 @@ class WindowBeforeAggregationSqlBuilder:
             description=node.description,
             select_columns=select_columns,
             from_source=SqlSelectStatementNode.create(
-                description="Calculate Values With Window Functions",
+                description=self._description,
                 select_columns=(
                     *(
                         SqlSelectColumn(column.reference_from(self._source_alias), column.column_alias)
@@ -119,6 +120,7 @@ class WindowBeforeAggregationSqlBuilder:
         """Replace window functions, which can also be in a function, e.g. `COALESCE(<median of b.amount>, 0)`."""
         window_expr = expr.as_window_function_expression
         if window_expr is not None:
+            self._description = "Calculate Values With Window Functions"
             return self._select_window(
                 "first_value",
                 window_expr.sql_function,
