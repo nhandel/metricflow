@@ -10,6 +10,7 @@ from ehat_semantics.model.semantics.linkable_element_set_base import BaseGroupBy
 from ehat_semantics.model.semantics.linkable_spec_resolver import (
     GroupByItemSetResolver,
 )
+from ehat_semantics.model.semantics.top_level_dimension_lookup import TopLevelDimensionLookup
 from ehat_semantics.semantic_graph.attribute_resolution.attribute_recipe import IndexedDunderName
 from ehat_semantics.semantic_graph.attribute_resolution.group_by_item_set import (
     GroupByItemSet,
@@ -37,6 +38,7 @@ from ehat_semantics.semantic_graph.trie_resolver.group_by_metric_resolver import
     GroupByMetricTrieResolver,
 )
 from ehat_semantics.semantic_graph.trie_resolver.simple_resolver import SimpleTrieResolver
+from ehat_semantics.semantic_graph.trie_resolver.top_level_dimension_names import add_top_level_dimensions
 from ehat_semantics.toolkit.cache.weighted_lru_result_cache import WeightedLruResultCache
 from ehat_semantics.toolkit.collections.ordered_set import FrozenOrderedSet, MutableOrderedSet
 from ehat_semantics.toolkit.dataclass_helpers import fast_frozen_dataclass
@@ -64,6 +66,7 @@ class SemanticGraphGroupByItemSetResolver(GroupByItemSetResolver):
         path_finder: EhatPathfinder[SemanticGraphNode, SemanticGraphEdge, AttributeRecipeWriterPath],
         result_cache_weight_limit: Optional[int] = None,
     ) -> None:
+        self._top_level_dimension_lookup = TopLevelDimensionLookup(manifest_object_lookup.semantic_manifest)
         self._semantic_graph = semantic_graph
         self._pathfinder = path_finder
         self._manifest_object_lookup = manifest_object_lookup
@@ -142,7 +145,9 @@ class SemanticGraphGroupByItemSetResolver(GroupByItemSetResolver):
 
         tries_to_union.append(filtered_metric_time_trie)
         result_trie = MutableDunderNameTrie.union_merge_common(tries_to_union)
-        result = GroupByItemSet.create_from_trie(result_trie)
+        result = GroupByItemSet.create_from_trie(
+            add_top_level_dimensions(result_trie, self._top_level_dimension_lookup)
+        )
 
         return self._result_cache_for_distinct_values.set_and_get(
             cache_key, result, weight=self._result_cache_weight(result)
@@ -218,7 +223,9 @@ class SemanticGraphGroupByItemSetResolver(GroupByItemSetResolver):
         simple_trie = self._simple_resolver.resolve_trie(source_nodes, set_filter).dunder_name_trie
         group_by_metric_trie = self._group_by_metric_resolver.resolve_trie(source_nodes, set_filter).dunder_name_trie
 
-        result = GroupByItemSet.create_from_trie(simple_trie, group_by_metric_trie)
+        result = GroupByItemSet.create_from_trie(
+            add_top_level_dimensions(simple_trie, self._top_level_dimension_lookup), group_by_metric_trie
+        )
         return self._result_cache_for_common_set.set_and_get(
             cache_key, result, weight=self._result_cache_weight(result)
         )

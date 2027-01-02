@@ -177,6 +177,10 @@ class UniqueAndValidNameRule(SemanticManifestValidationRule[SemanticManifestT], 
             for name, _, context in element_info_tuples:
                 issues += UniqueAndValidNameRule.check_valid_name(name=name.element_name, context=context)
 
+        for top_level_dimension in semantic_manifest.dimensions:
+            custom_granularity_restricted_names_and_types[
+                top_level_dimension.name
+            ] = SemanticManifestNodeType.DIMENSION.value
         for metric in semantic_manifest.metrics:
             custom_granularity_restricted_names_and_types[metric.name] = SemanticManifestNodeType.METRIC.value
         for semantic_model in semantic_manifest.semantic_models:

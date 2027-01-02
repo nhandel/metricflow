@@ -38,6 +38,7 @@ class AggregatedDimensionJoiner:
     ) -> None:
         self._semantic_model_lookup = semantic_manifest_lookup.semantic_model_lookup
         self._aggregated_dimension_lookup = semantic_manifest_lookup.aggregated_dimension_lookup
+        self._top_level_dimension_lookup = semantic_manifest_lookup.top_level_dimension_lookup
         self._node_data_set_resolver = node_data_set_resolver
 
     def select_specs(self, linkable_specs: LinkableSpecSet) -> Tuple[LinkableInstanceSpec, ...]:
@@ -75,6 +76,8 @@ class AggregatedDimensionJoiner:
     ) -> Tuple[Sequence[DataflowPlanNode], Sequence[EntitySpec]]:
         """For a query without a metric, return the nodes and a spec for each entity that has one of the dimensions.
 
+        The specs are for dimensions with a `measure`, or for top-level dimensions.
+
         e.g. for `order__is_gift`, the spec is `order__ehat__row_of_order`. Only the table with a row for each order has it, so the
         query reads that table and lists its orders. The values are added after the joins, see `create_joins`. Before that, it
         isn't known which order a row has, as an item can have one that isn't in `orders`.
@@ -89,8 +92,7 @@ class AggregatedDimensionJoiner:
         for spec in specs:
             # Without a metric, no other table has to be joined to get to the key.
             (entity_link,) = spec.entity_links
-            aggregated_dimension = self._get_aggregated_dimension(spec)
-            entity_reference = EntityReference(aggregated_dimension.entity.name)
+            entity_reference = EntityReference(self._get_entity_name(spec))
             # This has the name of the entity, so that it's never the key of something else in the same table.
             marker_name = f"ehat__row_of_{entity_reference.element_name}"
             marker_spec = EntitySpec(marker_name, (entity_link,))
@@ -164,18 +166,27 @@ class AggregatedDimensionJoiner:
             joins[AggregatedDimensionJoin(spec.entity_links[-1], element_reference)] = None
         return tuple(joins)
 
+    def _get_entity_name(self, spec: LinkableInstanceSpec) -> str:
+        """Return the entity that the dimension belongs to, e.g. `customer` if the spec has the role `payer`."""
+        top_level_dimension = self._top_level_dimension_lookup.find_for_spec(spec)
+        if top_level_dimension is not None:
+            return top_level_dimension.entity
+        return self._get_aggregated_dimension(spec).entity.name
+
     def _get_aggregated_dimension(self, spec: LinkableInstanceSpec) -> AggregatedDimension:
         aggregated_dimension = self._aggregated_dimension_lookup.find_for_spec(spec)
-        assert aggregated_dimension is not None, f"{spec} isn't for a dimension with an aggregation"
+        assert aggregated_dimension is not None, f"{spec} isn't for a dimension with a measure"
         return aggregated_dimension
 
     def create_no_join_error(self, specs: Sequence[LinkableInstanceSpec]) -> MissingMetricError:
         """The error for a query without a metric, if there's no way to get everything."""
         name_to_description: Dict[str, str] = {}
         for spec in specs:
-            aggregated_dimension = self._get_aggregated_dimension(spec)
+            aggregated_dimension = self._aggregated_dimension_lookup.find_for_spec(spec)
             name = "__".join((*(link.element_name for link in spec.entity_links), spec.element_name))
-            name_to_description[name] = f"`{name}` (calculated from `{aggregated_dimension.semantic_model.name}`)"
+            name_to_description[name] = f"`{name}`" + (
+                f" (calculated from `{aggregated_dimension.semantic_model.name}`)" if aggregated_dimension else ""
+            )
         return MissingMetricError(
             f"There is no way to get {', '.join(name_to_description.values())} together with the rest of the query without a "
             f"metric. Add a metric to the query.",

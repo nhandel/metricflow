@@ -63,6 +63,10 @@ class LowerCaseNamesRule(ProtocolHint[SemanticManifestTransformRule[PydanticSema
             metric.default_paths = {
                 name.lower(): entity_name.lower() for name, entity_name in metric.default_paths.items()
             }
+        for dimension in model.dimensions:
+            dimension.name = dimension.name.lower()
+            dimension.entity = dimension.entity.lower()
+            dimension.dimensions = [name.lower() for name in dimension.dimensions]
         if model.semantic_models:
             for semantic_model in model.semantic_models:
                 semantic_model.name = semantic_model.name.lower()

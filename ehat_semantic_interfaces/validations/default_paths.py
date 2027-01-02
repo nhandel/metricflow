@@ -7,7 +7,7 @@ from typing import Dict, Generic, Iterable, List, Mapping, Sequence, Set, Tuple
 
 from ehat_semantic_interfaces.entity_joins import MAX_JOIN_HOPS
 from ehat_semantic_interfaces.join_paths import JoinPathLookup, JoinPlace
-from ehat_semantic_interfaces.protocols import Metric, SemanticManifestT, SemanticModel
+from ehat_semantic_interfaces.protocols import Metric, SemanticManifest, SemanticManifestT, SemanticModel
 from ehat_semantic_interfaces.references import MetricModelReference
 from ehat_semantic_interfaces.type_enums import EntityType, MetricType
 from ehat_semantic_interfaces.validations.validator_helpers import (
@@ -34,14 +34,16 @@ class DefaultPathRule(SemanticManifestValidationRule[SemanticManifestT], Generic
     @staticmethod
     @validate_safely(whats_being_done="checking the default paths of semantic models and metrics")
     def validate_manifest(semantic_manifest: SemanticManifestT) -> Sequence[ValidationIssue]:  # noqa: D102
-        return _DefaultPathChecker(semantic_manifest.semantic_models, semantic_manifest.metrics).find_issues()
+        return _DefaultPathChecker(semantic_manifest).find_issues()
 
 
 class _DefaultPathChecker:
-    def __init__(self, semantic_models: Sequence[SemanticModel], metrics: Sequence[Metric]) -> None:
+    def __init__(self, semantic_manifest: SemanticManifest) -> None:
+        semantic_models = semantic_manifest.semantic_models
+        metrics = semantic_manifest.metrics
         self._models: Mapping[str, SemanticModel] = {model.name: model for model in semantic_models}
         self._metrics = metrics
-        self._lookup = JoinPathLookup(semantic_models)
+        self._lookup = JoinPathLookup(semantic_models, semantic_manifest.dimensions)
         self._metric_model_names = tuple(
             sorted(
                 {

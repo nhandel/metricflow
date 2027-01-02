@@ -10,6 +10,7 @@ from ehat_semantic_interfaces.aggregated_dimensions import find_aggregated_dimen
 from ehat_semantic_interfaces.entity_joins import MAX_JOIN_HOPS, is_valid_entity_join
 from ehat_semantic_interfaces.protocols.entity import Entity
 from ehat_semantic_interfaces.protocols.semantic_model import SemanticModel
+from ehat_semantic_interfaces.protocols.top_level_dimension import TopLevelDimension
 from ehat_semantic_interfaces.type_enums import EntityType
 
 logger = logging.getLogger(__name__)
@@ -51,7 +52,9 @@ class JoinPathLookup:
     query or the dimension that is asked for.
     """
 
-    def __init__(self, semantic_models: Sequence[SemanticModel]) -> None:  # noqa: D107
+    def __init__(  # noqa: D107
+        self, semantic_models: Sequence[SemanticModel], top_level_dimensions: Sequence[TopLevelDimension]
+    ) -> None:
         self._models: Mapping[str, SemanticModel] = {model.name: model for model in semantic_models}
         name_to_right_entities: Dict[str, List[Tuple[SemanticModel, Entity]]] = defaultdict(list)
         for model in semantic_models:
@@ -76,6 +79,9 @@ class JoinPathLookup:
         self._aggregated_dimension_names = frozenset(
             (aggregated_dimension.entity.name, aggregated_dimension.dimension.name)
             for aggregated_dimension in find_aggregated_dimensions(semantic_models)
+        )
+        self._top_level_dimension_names = frozenset(
+            (dimension.entity, dimension.name) for dimension in top_level_dimensions
         )
         # The results are for a few hundred places at most, and they're the same for each query.
         self.find_steps = lru_cache(maxsize=None)(self._find_steps)
@@ -232,7 +238,8 @@ class JoinPathLookup:
         return self.has_entity(place, full_name[-1]) or self._has_dimension(place, full_name[-1])
 
     def _has_dimension(self, place: JoinPlace, element_name: str) -> bool:
-        return (place.joined_entity_name, element_name) in self._aggregated_dimension_names or any(
+        names = (place.joined_entity_name, element_name)
+        return (names in self._aggregated_dimension_names or names in self._top_level_dimension_names) or any(
             dimension.name == element_name and dimension.measure is None
             for model in self.get_models(place)
             for dimension in model.dimensions
