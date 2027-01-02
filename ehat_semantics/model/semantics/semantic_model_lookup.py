@@ -15,6 +15,7 @@ from ehat_semantics.specs.time_dimension_spec import DEFAULT_TIME_GRANULARITY, T
 from ehat_semantics.time.granularity import ExpandedTimeGranularity
 from ehat_semantics.toolkit.ehat_logging.lazy_formattable import LazyFormat
 
+from ehat_semantic_interfaces.join_paths import JoinPathLookup
 from ehat_semantic_interfaces.protocols.entity import Entity
 from ehat_semantic_interfaces.protocols.semantic_manifest import SemanticManifest
 from ehat_semantic_interfaces.protocols.semantic_model import SemanticModel
@@ -56,6 +57,7 @@ class SemanticModelLookup:
             self._add_semantic_model(semantic_model)
 
         self._dimension_lookup = DimensionLookup(sorted_semantic_models)
+        self.join_path_lookup = JoinPathLookup(sorted_semantic_models, semantic_manifest.dimensions)
 
     @cached_property
     def custom_granularity_names(self) -> Tuple[str, ...]:

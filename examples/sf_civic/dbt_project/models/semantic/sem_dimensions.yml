@@ -185,6 +185,10 @@ semantic_models:
         type: categorical
       - name: tenant_id
         type: categorical
+      - name: tenant_partition
+        type: categorical
+        expr: tenant_id
+        is_partition: true
 
   - name: police_precincts
     description: "10 SFPD Police Districts (precincts)."

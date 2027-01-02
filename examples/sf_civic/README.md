@@ -1,7 +1,7 @@
 # SF Civic: the ehat example
 
 A dbt project that turns San Francisco's open data into a warehouse with a semantic layer. It covers 311 cases, crashes,
-bike trips, permits, parking, budgets, BART, property and elections: 46 source tables, 92 semantic models and 391 metrics.
+bike trips, permits, parking, budgets, BART, property and elections: 46 source tables, 93 semantic models and 392 metrics.
 
 ehat uses it in two ways:
 
