@@ -570,7 +570,7 @@ def test_invalid_top_level_dimension(
         ({"metrics": ["parking_revenue_month_start"]}, "as it uses `parking_revenue_usd` with an `offset_to_grain`"),
         # The area is a total of all days.
         ({"metrics": ["crashes_per_sq_mile"]}, "`crashes_per_sq_mile` uses `neighborhood_area_sq_miles`."),
-        ({"metrics": ["edge_event_count"]}, "There is no path from `edge_event_count` to `neighborhood`."),
+        ({"metrics": ["edge_event_count"]}, "There is no path from `edge_event_count` to `neighborhood` in 2 joins."),
         (
             {"metrics": ["bart_hourly_selected_pair_trips"]},
             "`bart_hourly_selected_pair_trips` has no default path to `neighborhood`.",
@@ -580,6 +580,7 @@ def test_invalid_top_level_dimension(
             "Its value depends on itself: `neighborhood__some_value` uses `filtered_permits`, which uses "
             "`neighborhood__some_value`.",
         ),
+        ({"metrics": ["neighborhood"]}, "The metric `neighborhood` has the name of the entity."),
         # This one has a metric in its filter.
         ({"metrics": ["high_volume_geo_crashes"]}, None),
     ),
@@ -598,6 +599,7 @@ def test_invalid_metric_of_top_level_dimension(
     manifest.metrics = [
         *manifest.metrics,
         permits_filed.copy(deep=True, update={"name": "filtered_permits", "label": None, "filter": metric_filter}),
+        permits_filed.copy(deep=True, update={"name": "neighborhood", "label": None}),
     ]
     definition = {
         "name": "some_value",
