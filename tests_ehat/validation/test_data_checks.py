@@ -359,6 +359,8 @@ def test_metric_with_where() -> None:
 
     all_shipments = _compiler(_SHIPMENTS.replace("MEASURES", f"{_SENT_SHIPMENTS}, {_ALL_SHIPMENTS}"), _TIERS)
     assert (None, 1) in _query(all_shipments, connection, ["all_shipments"], ["metric_time"])
+    # It also includes the rows for the other metric.
+    assert len(_find(data_checks(all_shipments), DataCheckKind.NULL_DATE, "shipments", "shipped_at")) == 1
     report = DataCheckLevel.REPORT
     customer, date_column = CheckedColumn("shipments", "customer"), CheckedColumn("shipments", "shipped_at")
     assert _run(all_shipments, connection) == [
@@ -411,16 +413,24 @@ semantic_model:
     (
         (_ALL_SHIPMENTS, (), DataCheckLevel.REPORT),
         (f"{_ALL_SHIPMENTS}, {_LAST_STATUS}", (), DataCheckLevel.FAIL),
+        # Nothing uses the measure.
+        (f"{_ALL_SHIPMENTS}, {_LAST_STATUS.replace(', create_metric: true', '')}", (), DataCheckLevel.REPORT),
         (_ALL_SHIPMENTS, (_LAST_STATUS_METRIC,), DataCheckLevel.FAIL),
         (_ALL_SHIPMENTS, (_LAST_STATUS_DIMENSION,), DataCheckLevel.FAIL),
     ),
-    ids=("no_choice", "measure", "metric", "dimension"),
+    ids=("no_choice", "measure", "unused_measure", "metric", "dimension"),
 )
 def test_unique_key_that_chooses_a_row(measures: str, documents: Sequence[str], level: DataCheckLevel) -> None:
     """Without a shipment ID, nothing says which of two shipments on the same day is the last one."""
-    checks = data_checks(_compiler(_SHIPMENTS.replace("MEASURES", measures), *documents))
+    shipments = _SHIPMENTS.replace("MEASURES", measures).replace(
+        "    - {name: customer,", "    - {name: label, type: unique, expr: label_id}\n    - {name: customer,"
+    )
+    checks = data_checks(_compiler(shipments, *documents))
     (check,) = _find(checks, DataCheckKind.NULL_KEY, "shipments", "shipment")
     assert check.level is level
+    # This only uses the first unique key.
+    (check,) = _find(checks, DataCheckKind.NULL_KEY, "shipments", "label")
+    assert check.level is DataCheckLevel.REPORT
 
 
 def test_top_level_dimension() -> None:
@@ -549,6 +559,33 @@ def test_partitions_through_another_table() -> None:
     compiler = _compiler(visits, _ACCOUNTS, _SNAPSHOTS)
     assert _query(compiler, connection, ["visits"], ["account__customer__plan"]) == [("a", 2), ("b", 2)]
     assert _run(compiler, connection) == [duplicate]
+
+    # But the accounts can have the partition.
+    accounts = _ACCOUNTS.replace("name: opened_at,", "name: ds, expr: opened_at, is_partition: true,")
+    accounts = accounts.replace("dimension: opened_at", "dimension: ds")
+    compiler = _compiler(visits, accounts, _SNAPSHOTS)
+    connection.execute("UPDATE accounts SET opened_at = '2026-01-06'")
+    assert _query(compiler, connection, ["visits"], ["account__customer__plan"]) == [("b", 2)]
+    assert _run(compiler, connection) == []
+
+
+def test_partition_from_another_column_of_the_same_table() -> None:
+    """The customer of each row is in the table, but the day of the visit isn't the day of a snapshot."""
+    compiler = _compiler(_VISITS, _SNAPSHOTS.replace("alias: snapshots", "alias: visits"))
+    create_visits = """
+        CREATE TABLE visits(visit_id INT, customer_id INT, ds DATE, snapshot_day DATE, plan TEXT);
+        INSERT INTO visits VALUES (1, 1, '2026-01-05', '2026-01-05', 'a')
+    """
+    connection = _database(create_visits)
+    assert _query(compiler, connection, ["visits"], ["customer__plan"]) == [("a", 1)]
+    assert _run(compiler, connection) == []
+    connection = _database(create_visits, "UPDATE visits SET snapshot_day = '2026-01-06'")
+    assert _query(compiler, connection, ["visits"], ["customer__plan"]) == [(None, 1)]
+    assert _run(compiler, connection) == [
+        _Found(
+            DataCheckKind.UNMATCHED_FOREIGN_KEY, DataCheckLevel.REPORT, [CheckedColumn("visits", "customer")], [(1, 1)]
+        )
+    ]
 
 
 def test_partitions_without_a_date() -> None:

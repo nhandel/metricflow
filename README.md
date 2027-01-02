@@ -129,11 +129,12 @@ fail No two rows of main.customers have the same `customer_id`. [(1, 2)]
 
 These aren't checked:
 
-- Days that are missing in a calendar. Metrics with an `offset_window`, cumulative metrics and `join_to_timespine` need every
-  day, and leave out the numbers of a missing one.
+- Days that are missing in a calendar. Metrics with an `offset_window` or `offset_to_grain`, cumulative metrics and
+  `join_to_timespine` need every day, and leave out the numbers of a missing one.
 - Foreign keys that are NULL, as that often means that there is none, and a `primary_entity`, as it has no column.
-- Joins over several tables with validity dates. If an order gets the tier of its customer through `customers`, the check looks
-  the tier up at the dates of the metrics about customers, or at any date if there are none, and not at the date of the order.
+- The dates and partitions of a longer path. If an order gets the tier of its customer through `customers`, the check looks the
+  tier up at the dates of the metrics about customers, or at any date if there are none, and not at the date of the order. In
+  the same way, it doesn't compare a partition that only the orders and the tiers have.
 - Keys with different types in two tables. Some warehouses find the text `'01'` and the text `'1'` for the number 1.
 - Dates with a `measure`, as they're calculated in the query.
 

@@ -53,7 +53,7 @@ from ehat.plan_conversion.to_sql_plan.sql_join_builder import SqlPlanJoinBuilder
 from ehat.sql.sql_plan import SqlPlanNode, SqlSelectColumn
 from ehat.sql.sql_select_node import SqlJoinDescription, SqlSelectStatementNode
 from ehat.sql.sql_table_node import SqlTableNode
-from ehat_semantic_interfaces.aggregated_dimensions import find_row_key
+from ehat_semantic_interfaces.aggregated_dimensions import find_aggregated_dimensions, find_row_key
 from ehat_semantic_interfaces.protocols import Dimension, Entity, SemanticModel
 from ehat_semantic_interfaces.references import EntityReference, SemanticModelElementReference, TimeDimensionReference
 from ehat_semantic_interfaces.type_enums import EntityType
@@ -382,9 +382,23 @@ class _DataCheckBuilder:
                 manifest.semantic_models, self._planner.source_node_set.source_nodes_for_group_by_item_queries
             )
         )
+        metric_model_lookups = self._planner.lookup.manifest_object_lookup.simple_metric_model_lookups
         self._model_name_to_metric_dates = {
-            lookup.semantic_model.name: tuple(self._find_metric_dates(lookup))
-            for lookup in self._planner.lookup.manifest_object_lookup.simple_metric_model_lookups
+            lookup.semantic_model.name: tuple(self._find_metric_dates(lookup)) for lookup in metric_model_lookups
+        }
+        # The semantic models where a metric or a dimension uses `min_by` or `max_by`.
+        self._names_of_models_to_choose_rows_from = {
+            *(
+                lookup.semantic_model.name
+                for lookup in metric_model_lookups
+                for metric_inputs in lookup.aggregation_time_dimension_name_to_simple_metric_inputs.values()
+                if any(metric_input.row_key is not None for metric_input in metric_inputs)
+            ),
+            *(
+                item.semantic_model.name
+                for item in find_aggregated_dimensions(manifest.semantic_models)
+                if item.measure.agg.uses_one_row
+            ),
         }
         self._calendars = tuple(TimeSpineSource.build_standard_time_spine_sources(manifest).values())
 
@@ -519,20 +533,11 @@ class _DataCheckBuilder:
     def _needs_value(self, semantic_model: SemanticModel, entity: Entity) -> bool:
         """Return whether a row without the key is an error.
 
-        Joins never find such a row, so a unique key can be NULL on purpose. But `min_by` and `max_by` can use the key to decide
-        between rows with the same `order_by`. If two of them have no key, the result can be the value of either one.
+        Joins never find such a row, so a unique key can be NULL on purpose. But `min_by` and `max_by` can use the key to
+        decide between rows with the same `order_by`. If two of them have no key, the result can be the value of either one.
         """
         return entity.type is EntityType.PRIMARY or (
-            entity == find_row_key(semantic_model)
-            and (
-                any(measure.agg.uses_one_row for measure in semantic_model.measures)
-                or any(
-                    params.agg.uses_one_row
-                    for metric in self._planner.manifest.metrics
-                    if (params := metric.type_params.metric_aggregation_params) is not None
-                    and params.semantic_model == semantic_model.name
-                )
-            )
+            semantic_model.name in self._names_of_models_to_choose_rows_from and entity == find_row_key(semantic_model)
         )
 
     def _check_one_row(
@@ -613,7 +618,11 @@ class _DataCheckBuilder:
                 # The row depends on the date of the metric.
                 for date in dates:
                     yield self._check_foreign_key(join, date)
-            elif (join.left.relation, _expr(join.left_entity)) != (join.right.relation, _expr(join.right_entity)):
+            elif (
+                (join.left.relation, _expr(join.left_entity)) != (join.right.relation, _expr(join.right_entity))
+                # The models can use other columns of the table as the same partition.
+                or self._get_partitions(join.left, join.right)
+            ):
                 # If it's the same column of the same table, there's always a row.
                 yield self._check_foreign_key(join, None)
 
