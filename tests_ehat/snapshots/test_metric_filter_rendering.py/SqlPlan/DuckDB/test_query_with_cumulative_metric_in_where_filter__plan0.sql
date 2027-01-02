@@ -34,7 +34,7 @@ FROM (
           FROM (
             -- Join Standard Outputs
             SELECT
-              COALESCE(subq_14.user__revenue_all_time, CASE WHEN subq_6.user IS NULL THEN NULL ELSE 0 END) AS user__revenue_all_time
+              COALESCE(subq_14.user__revenue_all_time, CASE WHEN subq_6.user IS NULL THEN NULL WHEN subq_14.user IS NULL THEN 0 END) AS user__revenue_all_time
               , subq_6.ds__day
               , subq_6.ds__week
               , subq_6.ds__month

@@ -93,6 +93,7 @@ class InstanceSpecSet(Mergeable, SerializableDataclass):
             time_dimension_specs=tuple(time_dimension_specs_deduped),
             entity_specs=tuple(entity_specs_deduped),
             group_by_metric_specs=tuple(group_by_metric_specs_deduped),
+            metadata_specs=tuple(dict.fromkeys(self.metadata_specs)),
         )
 
     @property

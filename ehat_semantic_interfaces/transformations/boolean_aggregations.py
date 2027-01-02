@@ -32,7 +32,7 @@ class BooleanMeasureAggregationRule(ProtocolHint[SemanticManifestTransformRule[P
     @staticmethod
     def transform_model(semantic_manifest: PydanticSemanticManifest) -> PydanticSemanticManifest:  # noqa: D102
         for semantic_model in semantic_manifest.semantic_models:
-            for measure in semantic_model.measures:
+            for measure in semantic_model.measures_without_dimension:
                 if measure.agg == AggregationType.SUM_BOOLEAN:
                     measure.expr = BooleanAggregationRule.build_new_expr_value(
                         name=measure.name,

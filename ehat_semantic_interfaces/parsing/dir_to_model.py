@@ -25,12 +25,16 @@ from ehat_semantic_interfaces.implementations.semantic_manifest import (
     PydanticSemanticManifest,
 )
 from ehat_semantic_interfaces.implementations.semantic_model import PydanticSemanticModel
+from ehat_semantic_interfaces.implementations.top_level_dimension import (
+    PydanticTopLevelDimension,
+)
 from ehat_semantic_interfaces.parsing.objects import Version, YamlConfigFile
 from ehat_semantic_interfaces.parsing.schemas import (
     metric_validator,
     project_configuration_validator,
     saved_query_validator,
     semantic_model_validator,
+    top_level_dimension_validator,
 )
 from ehat_semantic_interfaces.parsing.yaml_loader import (
     PARSING_CONTEXT_KEY,
@@ -57,8 +61,19 @@ METRIC_TYPE = "metric"
 SEMANTIC_MODEL_TYPE = "semantic_model"
 PROJECT_CONFIGURATION_TYPE = "project_configuration"
 SAVED_QUERY_TYPE = "saved_query"
+DIMENSION_TYPE = "dimension"
 
-DOCUMENT_TYPES = [METRIC_TYPE, SEMANTIC_MODEL_TYPE, PROJECT_CONFIGURATION_TYPE, SAVED_QUERY_TYPE]
+DOCUMENT_TYPES = [METRIC_TYPE, SEMANTIC_MODEL_TYPE, PROJECT_CONFIGURATION_TYPE, SAVED_QUERY_TYPE, DIMENSION_TYPE]
+
+
+# The object for one document.
+ParsedObject = Union[
+    PydanticSemanticModel,
+    PydanticMetric,
+    PydanticProjectConfiguration,
+    PydanticSavedQuery,
+    PydanticTopLevelDimension,
+]
 
 
 @dataclass(frozen=True)
@@ -77,7 +92,7 @@ class FileParsingResult:
         issues: Issues found when trying to parse the file
     """
 
-    elements: List[Union[PydanticSemanticModel, PydanticMetric, PydanticProjectConfiguration, PydanticSavedQuery]]
+    elements: List[ParsedObject]
     issues: List[ValidationIssue]
 
 
@@ -204,6 +219,7 @@ def parse_yaml_files_to_semantic_manifest(
     metric_class: Type[PydanticMetric] = PydanticMetric,
     project_configuration_class: Type[PydanticProjectConfiguration] = PydanticProjectConfiguration,
     saved_query_class: Type[PydanticSavedQuery] = PydanticSavedQuery,
+    dimension_class: Type[PydanticTopLevelDimension] = PydanticTopLevelDimension,
 ) -> SemanticManifestBuildResult:
     """Builds SemanticManifest from list of config files (as strings).
 
@@ -216,12 +232,14 @@ def parse_yaml_files_to_semantic_manifest(
     metrics = []
     project_configurations = []
     saved_queries = []
+    dimensions = []
 
     valid_object_classes = [
         semantic_model_class.__name__,
         metric_class.__name__,
         project_configuration_class.__name__,
         saved_query_class.__name__,
+        dimension_class.__name__,
     ]
     issues: List[ValidationIssue] = []
 
@@ -232,6 +250,7 @@ def parse_yaml_files_to_semantic_manifest(
             metric_class=metric_class,
             project_configuration_class=project_configuration_class,
             saved_query_class=saved_query_class,
+            dimension_class=dimension_class,
         )
         file_issues = parsing_result.issues
         for obj in parsing_result.elements:
@@ -243,6 +262,8 @@ def parse_yaml_files_to_semantic_manifest(
                 project_configurations.append(obj)
             elif isinstance(obj, saved_query_class):
                 saved_queries.append(obj)
+            elif isinstance(obj, dimension_class):
+                dimensions.append(obj)
             else:
                 file_issues.append(
                     ValidationError(
@@ -265,6 +286,7 @@ def parse_yaml_files_to_semantic_manifest(
             metrics=metrics,
             project_configuration=project_configurations[0],
             saved_queries=saved_queries,
+            dimensions=dimensions,
         ),
         issues=SemanticManifestValidationResults.from_issues_sequence(issues),
     )
@@ -276,9 +298,10 @@ def parse_config_yaml(
     metric_class: Type[PydanticMetric] = PydanticMetric,
     project_configuration_class: Type[PydanticProjectConfiguration] = PydanticProjectConfiguration,
     saved_query_class: Type[PydanticSavedQuery] = PydanticSavedQuery,
+    dimension_class: Type[PydanticTopLevelDimension] = PydanticTopLevelDimension,
 ) -> FileParsingResult:
     """Parses transform config file passed as string - Returns list of model objects."""
-    results: List[Union[PydanticSemanticModel, PydanticMetric, PydanticProjectConfiguration, PydanticSavedQuery]] = []
+    results: List[ParsedObject] = []
     ctx: Optional[ParsingContext] = None
     issues: List[ValidationIssue] = []
     try:
@@ -363,6 +386,9 @@ def parse_config_yaml(
                 elif document_type == SAVED_QUERY_TYPE:
                     saved_query_validator.validate(config_document[document_type])
                     results.append(saved_query_class.parse_obj(object_cfg))
+                elif document_type == DIMENSION_TYPE:
+                    top_level_dimension_validator.validate(config_document[document_type])
+                    results.append(dimension_class.parse_obj(object_cfg))
                 else:
                     issues.append(
                         ValidationError(

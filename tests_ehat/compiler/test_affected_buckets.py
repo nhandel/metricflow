@@ -30,8 +30,8 @@ _TAG_TABLES = """
         SELECT ds FROM range(TIMESTAMP '2024-01-01', TIMESTAMP '2024-03-01', INTERVAL 1 DAY) AS days(ds);
     CREATE TABLE shop.orders (order_id INT, buyer_id INT, first_order_id INT, channel TEXT, ordered_at TIMESTAMP, amount INT);
     INSERT INTO shop.orders VALUES
-        (1, 1, NULL, 'web', TIMESTAMP '2024-01-05', 10), (2, 2, NULL, 'web', TIMESTAMP '2024-01-06', 20);
-    CREATE TABLE shop.reviews AS SELECT 1 AS review_id, 1 AS buyer_id;
+        (1, 1, 1, 'web', TIMESTAMP '2024-01-05', 10), (2, 2, NULL, 'web', TIMESTAMP '2024-01-06', 20);
+    CREATE TABLE shop.buyers AS SELECT UNNEST([1, 2, 3]) AS buyer_id, TIMESTAMP '2024-01-05' AS signed_up_at;
     CREATE TABLE shop.tags (tag_id INT, order_id INT, tag_name TEXT, tagged_at TIMESTAMP);
     INSERT INTO shop.tags VALUES (1, 1, 'sale', TIMESTAMP '2024-01-05'), (2, 2, 'gift', TIMESTAMP '2024-01-06');
 """
@@ -51,10 +51,30 @@ semantic_model:
     - {{name: order, type: primary, expr: order_id}}
     - {{name: buyer, type: foreign, expr: buyer_id}}
     - {{name: order, role: first_order, type: foreign, expr: first_order_id, related_name: later_orders}}
+  measures:
+    - {{name: first_ordered, agg: min, expr: ordered_at}}
+    - {{name: store_orders, agg: any, expr: channel = 'store'}}
+    - {{name: latest_channel, agg: max_by, expr: channel, agg_params: {{order_by: ordered_at}}}}
+    - {{name: mean_amount, agg: average, expr: amount}}
+    - {{name: middle_amount, agg: median, expr: amount}}
   dimensions:
     - {{name: ordered_at, type: time, type_params: {{time_granularity: day}}}}
     - {{name: channel, type: categorical}}
-    - {{name: is_gift, type: categorical, expr: "{_IS_GIFT}"}}
+    - name: first_order_at
+      type: time
+      type_params: {{time_granularity: day}}
+      measure: first_ordered
+      entity: buyer
+    - name: has_store_order
+      type: categorical
+      measure: store_orders
+      entity: buyer
+    - name: last_channel
+      type: categorical
+      measure: latest_channel
+      entity: buyer
+    - {{name: average_amount, type: categorical, measure: mean_amount, entity: buyer}}
+    - {{name: median_amount, type: categorical, measure: middle_amount, entity: buyer}}
 ---
 semantic_model:
   name: tags
@@ -63,23 +83,29 @@ semantic_model:
   entities:
     - {{name: tag, type: primary, expr: tag_id}}
     - {{name: order, type: foreign, expr: order_id}}
+  measures:
+    - {{name: gift_tags, agg: any, expr: tag_name = 'gift'}}
   dimensions:
     - {{name: tag_name, type: categorical}}
+    - {{name: is_gift, type: categorical, measure: gift_tags, entity: order}}
     - {{name: tagged_at, type: time, type_params: {{time_granularity: day}}}}
 ---
 semantic_model:
-  name: reviews
-  node_relation: {{schema_name: shop, alias: reviews}}
-  entities:
-    - {{name: review, type: primary, expr: review_id}}
-    - {{name: buyer, type: foreign, expr: buyer_id}}
-  dimensions:
-    - {{name: has_store_order, type: categorical, expr: "EXISTS(buyer__orders WHERE channel = 'store')"}}
+  name: buyers
+  node_relation: {{schema_name: shop, alias: buyers}}
+  defaults: {{agg_time_dimension: signed_up_at}}
+  entities: [{{name: buyer, type: primary, expr: buyer_id}}]
+  dimensions: [{{name: signed_up_at, type: time, type_params: {{time_granularity: day}}}}]
 ---
 metric:
   name: tag_count
   type: simple
   type_params: {{expr: tag_id, metric_aggregation_params: {{semantic_model: tags, agg: count}}}}
+---
+metric:
+  name: signups
+  type: simple
+  type_params: {{expr: buyer_id, metric_aggregation_params: {{semantic_model: buyers, agg: count}}}}
 ---
 metric:
   name: revenue
@@ -91,6 +117,12 @@ metric:
   type: simple
   type_params: {{expr: amount, metric_aggregation_params: {{semantic_model: orders, agg: sum}}}}
   filter: "{_IS_GIFT}"
+---
+metric:
+  name: revenue_of_gift_orders
+  type: simple
+  type_params: {{expr: amount, metric_aggregation_params: {{semantic_model: orders, agg: sum}}}}
+  filter: "{{{{ Dimension('order__is_gift') }}}}"
 ---
 saved_query:
   name: no_gift
@@ -121,16 +153,58 @@ saved_query:
   query_params: {{metrics: [gift_revenue, tag_count], group_by: ["TimeDimension('metric_time', 'day')"]}}
 ---
 saved_query:
+  name: gift_dimension_in_metric
+  query_params:
+    metrics: [revenue_of_gift_orders, tag_count]
+    group_by: ["TimeDimension('metric_time', 'day')"]
+---
+saved_query:
+  name: first_order_day
+  query_params:
+    metrics: [revenue]
+    group_by: ["TimeDimension('metric_time', 'day')", "TimeDimension('buyer__first_order_at', 'day')"]
+---
+saved_query:
+  name: signups_by_first_order_month
+  query_params:
+    metrics: [revenue, signups]
+    group_by: ["TimeDimension('metric_time', 'day')", "TimeDimension('buyer__first_order_at', 'month')"]
+---
+saved_query:
+  name: store_order_dimension
+  query_params:
+    metrics: [revenue]
+    group_by: ["TimeDimension('metric_time', 'day')", "Dimension('buyer__has_store_order')"]
+---
+saved_query:
+  name: last_channel
+  query_params:
+    metrics: [revenue]
+    group_by: ["TimeDimension('metric_time', 'day')", "Dimension('buyer__last_channel')"]
+---
+saved_query:
+  name: average_amount
+  query_params:
+    metrics: [revenue]
+    group_by: ["TimeDimension('metric_time', 'day')", "Dimension('buyer__average_amount')"]
+---
+saved_query:
+  name: median_amount
+  query_params:
+    metrics: [revenue]
+    group_by: ["TimeDimension('metric_time', 'day')", "Dimension('buyer__median_amount')"]
+---
+saved_query:
   name: each_later_order
   query_params:
     metrics: [revenue]
     group_by: ["TimeDimension('metric_time', 'day')", "EACH(order__later_orders.channel)"]
 ---
 saved_query:
-  name: each_review
+  name: gift_of_each_later_order
   query_params:
-    metrics: [revenue]
-    group_by: ["TimeDimension('metric_time', 'day')", "EACH(buyer__reviews.has_store_order)"]
+    metrics: [revenue, tag_count]
+    group_by: ["TimeDimension('metric_time', 'day')", "EACH(order__later_orders.is_gift)"]
 """
 
 
@@ -228,6 +302,15 @@ _ADDED_ORDER = (
     ChangedDates("shop.orders", "ordered_at", ("2024-02-20",)),
     "INSERT INTO shop.orders VALUES (3, 1, 1, 'store', TIMESTAMP '2024-02-20', 40)",
 )
+_EARLIER_ORDER = (
+    ChangedDates("shop.orders", "ordered_at", ("2024-01-02",)),
+    "INSERT INTO shop.orders VALUES (3, 1, NULL, 'web', TIMESTAMP '2024-01-02', 40)",
+)
+# Buyer 3 signed up in January and had no orders.
+_FIRST_ORDER = (
+    ChangedDates("shop.orders", "ordered_at", ("2024-02-20",)),
+    "INSERT INTO shop.orders VALUES (3, 3, NULL, 'web', TIMESTAMP '2024-02-20', 40)",
+)
 
 
 @pytest.mark.parametrize(
@@ -237,16 +320,24 @@ _ADDED_ORDER = (
         ("gift_filter", *_ADDED_TAG, False),
         ("gift_dimension_in_filter", *_ADDED_TAG, False),
         ("gift_metric", *_ADDED_TAG, False),
+        ("gift_dimension_in_metric", *_ADDED_TAG, False),
         ("each_later_order", *_ADDED_ORDER, False),
-        # A field of the reviews is defined with an `EXISTS` that reads the orders.
-        ("each_review", *_ADDED_ORDER, False),
-        # Without an `EXISTS` or `EACH`, only the day of the new row changes.
+        # A field of the orders is calculated from the tags.
+        ("gift_of_each_later_order", *_ADDED_TAG, False),
+        # The dimensions are calculated from the same table as the metric.
+        ("store_order_dimension", *_ADDED_ORDER, False),
+        ("last_channel", *_ADDED_ORDER, False),
+        ("average_amount", *_ADDED_ORDER, False),
+        ("median_amount", *_ADDED_ORDER, False),
+        ("first_order_day", *_EARLIER_ORDER, False),
+        ("signups_by_first_order_month", *_FIRST_ORDER, False),
+        # Without any of these, only the day of the new row changes.
         ("no_gift", *_ADDED_TAG, True),
         ("no_gift", *_ADDED_ORDER, True),
     ),
 )
 def test_rows_of_other_dates(saved_query: str, change: ChangedDates, change_sql: str, is_mapped: bool) -> None:
-    """A tag or order that's added in February can change January if an `EXISTS` or `EACH` reads the table.
+    """A new tag or order can change other days if an `EXISTS`, `EACH` or `measure` reads the table.
 
     The table also has a metric of the query, so its dates could be mapped to days otherwise.
     """

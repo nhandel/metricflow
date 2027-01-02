@@ -48,6 +48,9 @@ class DimensionLookup:
                     )
 
                 self._dimension_reference_to_invariant[dimension_reference] = invariant
+                if dimension.measure is not None:
+                    # It belongs to another entity, see `AggregatedDimensionLookup`.
+                    continue
                 primary_entity = SemanticModelHelper.resolved_primary_entity(semantic_model)
                 structured_name = StructuredLinkableSpecName(
                     entity_link_names=(primary_entity.element_name,), element_name=dimension.name

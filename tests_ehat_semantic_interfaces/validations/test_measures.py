@@ -235,8 +235,8 @@ def test_invalid_non_additive_dimension_properties() -> None:
     )
 
 
-def test_count_measure_missing_expr() -> None:
-    """Tests that all measures with COUNT agg should have expr provided."""
+def test_count_measure_without_expr() -> None:
+    """Tests that a measure with COUNT agg counts the rows if it has no expr."""
     yaml_contents = textwrap.dedent(
         """\
         semantic_model:
@@ -254,7 +254,7 @@ def test_count_measure_missing_expr() -> None:
               agg: sum
               expr: 1
               create_metric: true
-            - name: bad_measure
+            - name: number_of_rows
               agg: count
               agg_time_dimension: ds
           dimensions:
@@ -276,16 +276,7 @@ def test_count_measure_missing_expr() -> None:
     model_issues = SemanticManifestValidator[PydanticSemanticManifest](
         [CountAggregationExprRule()]
     ).validate_semantic_manifest(transformed_model)
-    expected_error_substring = (
-        "Measure 'bad_measure' uses a COUNT aggregation, which requires an expr to be provided. "
-        "Provide 'expr: 1' if a count of all rows is desired."
-    )
-    assert len(model_issues.errors) == 1
-
-    actual_error = model_issues.errors[0].as_readable_str()
-    assert (
-        actual_error.find(expected_error_substring) != -1
-    ), f"Expected error {expected_error_substring} not found in error string! Instead got {actual_error}"
+    assert model_issues.all_issues == ()
 
 
 def test_count_measure_with_distinct_expr() -> None:

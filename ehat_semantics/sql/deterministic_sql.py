@@ -14,7 +14,6 @@ logger = logging.getLogger(__name__)
 # expressions of steps that are shared. Deliberately excludes named
 # scalar functions (which can be shadowed by user macros or dialect-specific volatile functions),
 # qualified column references (e.g. Snowflake `seq.NEXTVAL`), and non-literal temporal casts.
-# Key-based matching works across all `sqlglot>=20.0.0` releases.
 _SAFE_DETERMINISTIC_FILTER_AST_KEYS: FrozenSet[str] = frozenset(
     (
         "and",

@@ -19,6 +19,7 @@ QueryErrorCode = Literal[
     "UNSUPPORTED_DIALECT_FEATURE",
     "INVALID_FILTER_SYNTAX",
     "INVALID_QUERY",
+    "MISSING_METRIC",
     "INVALID_MANIFEST",
     "PRIVATE_METRIC",
 ]
@@ -32,6 +33,7 @@ _ERROR_SUMMARIES: dict[QueryErrorCode, str] = {
     "UNSUPPORTED_DIALECT_FEATURE": "The SQL dialect does not support this query",
     "INVALID_FILTER_SYNTAX": "A filter could not be parsed",
     "INVALID_QUERY": "The query is not valid",
+    "MISSING_METRIC": "The dimension needs a metric in the query",
     "INVALID_MANIFEST": "The semantic manifest is not valid",
     "PRIVATE_METRIC": "The metric is private and can only be used as an input of other metrics",
 }

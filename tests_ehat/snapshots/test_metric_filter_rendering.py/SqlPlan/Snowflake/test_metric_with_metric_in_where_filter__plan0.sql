@@ -38,7 +38,12 @@ FROM (
           FROM (
             -- Join Standard Outputs
             SELECT
-              COALESCE(subq_12.listing__bookings, CASE WHEN subq_5.listing IS NULL THEN NULL ELSE 0 END) AS listing__bookings
+              COALESCE(subq_12.listing__bookings, CASE
+                WHEN subq_5.listing IS NULL
+                  THEN NULL
+                WHEN subq_12.listing IS NULL
+                  THEN 0
+              END) AS listing__bookings
               , subq_5.ds__day
               , subq_5.ds__week
               , subq_5.ds__month

@@ -5,6 +5,9 @@
             "$id": "aggregation_type_params_schema",
             "additionalProperties": false,
             "properties": {
+                "order_by": {
+                    "type": "string"
+                },
                 "percentile": {
                     "type": "number"
                 },
@@ -168,6 +171,9 @@
                 "description": {
                     "type": "string"
                 },
+                "entity": {
+                    "type": "string"
+                },
                 "expr": {
                     "type": [
                         "string",
@@ -178,6 +184,9 @@
                     "type": "boolean"
                 },
                 "label": {
+                    "type": "string"
+                },
+                "measure": {
                     "type": "string"
                 },
                 "name": {
@@ -405,6 +414,9 @@
                         "COUNT",
                         "PERCENTILE",
                         "MEDIAN",
+                        "ANY",
+                        "MIN_BY",
+                        "MAX_BY",
                         "sum",
                         "min",
                         "max",
@@ -413,7 +425,10 @@
                         "sum_boolean",
                         "count",
                         "percentile",
-                        "median"
+                        "median",
+                        "any",
+                        "min_by",
+                        "max_by"
                     ]
                 },
                 "agg_params": {
@@ -451,6 +466,9 @@
                 },
                 "non_additive_dimension": {
                     "$ref": "#/definitions/non_additive_dimension_schema"
+                },
+                "where": {
+                    "type": "string"
                 }
             },
             "required": [
@@ -474,6 +492,9 @@
                         "COUNT",
                         "PERCENTILE",
                         "MEDIAN",
+                        "ANY",
+                        "MIN_BY",
+                        "MAX_BY",
                         "sum",
                         "min",
                         "max",
@@ -482,7 +503,10 @@
                         "sum_boolean",
                         "count",
                         "percentile",
-                        "median"
+                        "median",
+                        "any",
+                        "min_by",
+                        "max_by"
                     ]
                 },
                 "agg_params": {
@@ -1035,6 +1059,58 @@
             ],
             "type": "object"
         },
+        "top_level_dimension_schema": {
+            "$id": "top_level_dimension_schema",
+            "additionalProperties": false,
+            "properties": {
+                "config": {
+                    "$ref": "#/definitions/dimension_config_schema"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "dimensions": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
+                "entity": {
+                    "type": "string"
+                },
+                "expr": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "metrics": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
+                "name": {
+                    "pattern": "(?!.*__).*^[a-z][a-z0-9_]*[a-z0-9]$",
+                    "type": "string"
+                },
+                "type": {
+                    "enum": [
+                        "CATEGORICAL",
+                        "TIME",
+                        "categorical",
+                        "time"
+                    ]
+                }
+            },
+            "required": [
+                "name",
+                "entity",
+                "type",
+                "expr"
+            ],
+            "type": "object"
+        },
         "validity_params_schema": {
             "$id": "validity_params_schema",
             "additionalProperties": false,
@@ -1050,6 +1126,9 @@
         }
     },
     "properties": {
+        "dimension": {
+            "$ref": "#/definitions/top_level_dimension_schema"
+        },
         "metric": {
             "$ref": "#/definitions/metric_schema"
         },

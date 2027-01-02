@@ -7,16 +7,19 @@ from typing import Iterable, Mapping, Optional, Sequence
 
 from ehat_semantics.errors.error_classes import EhatInternalError, InvalidManifestException
 from ehat_semantics.model.semantics.simple_metric_input import (
+    RowColumn,
     SimpleMetricInput,
     SimpleMetricInputAggregation,
     SimpleMetricInputNonAdditiveDimension,
 )
 from ehat_semantics.semantic_graph.lookups.model_object_lookup import ModelObjectLookup
+from ehat_semantics.specs.metadata_spec import MetadataSpec
 from ehat_semantics.toolkit.dataclass_helpers import fast_frozen_dataclass
 from ehat_semantics.toolkit.ehat_logging.attribute_pretty_format import AttributeMapping
 from ehat_semantics.toolkit.ehat_logging.lazy_formattable import LazyFormat
 from typing_extensions import override
 
+from ehat_semantic_interfaces.aggregated_dimensions import find_row_key
 from ehat_semantic_interfaces.implementations.filters.where_filter import PydanticWhereFilterIntersection
 from ehat_semantic_interfaces.protocols import Metric, SemanticModel
 from ehat_semantic_interfaces.type_enums import DimensionType, MetricType, TimeGranularity
@@ -30,6 +33,24 @@ class SimpleMetricAggregationConfiguration:
 
     time_dimension_name: str
     time_grain: TimeGranularity
+
+
+class _RowColumnFactory:
+    """Creates the columns of a semantic model that are for the same setting, e.g. `_where_1` and `_where_2`.
+
+    Names in a model start with a letter, so a dimension can't have the same name. The name of a metric isn't used, as some
+    engines cut off long names.
+    """
+
+    def __init__(self, name_prefix: str) -> None:
+        self._name_prefix = name_prefix
+        self._sql_to_column: dict[str, RowColumn] = {}
+
+    def get_column(self, sql: Optional[str]) -> Optional[RowColumn]:
+        if sql is None:
+            return None
+        name = f"{self._name_prefix}_{len(self._sql_to_column) + 1}"
+        return self._sql_to_column.setdefault(sql, RowColumn(sql=sql, spec=MetadataSpec(name)))
 
 
 class SimpleMetricModelObjectLookup(ModelObjectLookup):
@@ -70,6 +91,10 @@ class SimpleMetricModelObjectLookup(ModelObjectLookup):
     @cached_property
     def _simple_metric_inputs_from_metrics(self) -> Sequence[SimpleMetricInput]:
         simple_metric_inputs: list[SimpleMetricInput] = []
+        where_columns = _RowColumnFactory("_where")
+        order_by_columns = _RowColumnFactory("_order_by")
+        row_key_columns = _RowColumnFactory("_row_key")
+        row_key = find_row_key(self._semantic_model)
         for metric in self._simple_metrics:
             metric_type_params = metric.type_params
             metric_aggregation_params = metric.type_params.metric_aggregation_params
@@ -92,11 +117,13 @@ class SimpleMetricModelObjectLookup(ModelObjectLookup):
                     )
                 )
 
+            agg_params = metric_aggregation_params.agg_params
+            uses_one_row = metric_aggregation_params.agg.uses_one_row
             simple_metric_input = SimpleMetricInput(
                 name=metric.name,
                 agg=metric_aggregation_params.agg,
                 expr=metric_type_params.expr or metric.name,
-                agg_params=SimpleMetricInputAggregation.create_from_pydantic(metric_aggregation_params.agg_params),
+                agg_params=SimpleMetricInputAggregation.create_from_pydantic(agg_params),
                 join_to_timespine=metric.type_params.join_to_timespine,
                 fill_nulls_with=metric.type_params.fill_nulls_with,
                 non_additive_dimension=SimpleMetricInputNonAdditiveDimension.create_from_non_additive_dimension(
@@ -106,6 +133,13 @@ class SimpleMetricModelObjectLookup(ModelObjectLookup):
                 agg_time_dimension_grain=agg_time_dimension_grain,
                 model_id=self.model_id,
                 filter=metric.filter or PydanticWhereFilterIntersection(where_filters=[]),
+                where=where_columns.get_column(metric_aggregation_params.where),
+                order_by=order_by_columns.get_column(
+                    agg_params.order_by if uses_one_row and agg_params is not None else None
+                ),
+                row_key=row_key_columns.get_column(
+                    row_key.expr or row_key.name if uses_one_row and row_key is not None else None
+                ),
             )
             simple_metric_inputs.append(simple_metric_input)
 

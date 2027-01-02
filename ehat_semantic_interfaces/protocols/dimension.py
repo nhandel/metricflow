@@ -9,7 +9,11 @@ from ehat_semantic_interfaces.references import (
     DimensionReference,
     TimeDimensionReference,
 )
-from ehat_semantic_interfaces.type_enums import DataType, DimensionType, TimeGranularity
+from ehat_semantic_interfaces.type_enums import (
+    DataType,
+    DimensionType,
+    TimeGranularity,
+)
 
 
 class DimensionValidityParams(Protocol):
@@ -88,6 +92,18 @@ class Dimension(Protocol):
     @property
     @abstractmethod
     def expr(self) -> Optional[str]:  # noqa: D102
+        pass
+
+    @property
+    @abstractmethod
+    def measure(self) -> Optional[str]:
+        """If set, the value is calculated from many rows with this measure of the same semantic model, e.g. `gift_tags`."""
+        pass
+
+    @property
+    @abstractmethod
+    def entity(self) -> Optional[str]:
+        """Set together with `measure`. The foreign entity that has the value, or its role, e.g. `order`."""
         pass
 
     @property

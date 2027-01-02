@@ -364,10 +364,6 @@ semantic_models:
         type: categorical
       - name: proposed_use
         type: categorical
-      - name: was_inspected
-        description: "Whether the permit has a site visit that passed or failed."
-        type: categorical
-        expr: "EXISTS(permit__dbi_inspection_lines WHERE is_site_visit = 1 AND inspection_result IN ('PASSED', 'FAILED'))"
       - name: tenant_id
         type: categorical
     measures:

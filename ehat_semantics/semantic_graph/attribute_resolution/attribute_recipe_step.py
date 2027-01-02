@@ -47,6 +47,8 @@ class AttributeRecipeStep(HasDisplayedProperty, Comparable):
     # the model can already be in the path.
     set_joined_by_role: Optional[bool] = None
     add_entity_link: Optional[str] = None
+    # This step can't be right after one of these entity links, as it leads to something that already has a shorter name.
+    deny_after_entity_links: Optional[AnyLengthTuple[str]] = None
 
     # Set the element type. For example. visiting a time-dimension entity node would set this to `TIME_DIMENSION`.
     set_element_type: Optional[LinkableElementType] = None
@@ -71,6 +73,7 @@ class AttributeRecipeStep(HasDisplayedProperty, Comparable):
             self.set_source_time_grain.value if self.set_source_time_grain is not None else None,
             self.set_element_type,
             self.add_entity_link,
+            self.deny_after_entity_links,
             self.set_time_grain_access,
             self.set_date_part_access.to_int() if self.set_date_part_access is not None else None,
             self.set_deny_date_part,
@@ -97,6 +100,8 @@ class AttributeRecipeStep(HasDisplayedProperty, Comparable):
             properties.append(DisplayedProperty("add_type", self.set_element_type.name))
         if self.add_entity_link is not None:
             properties.append(DisplayedProperty("add_entity_link", self.add_entity_link))
+        if self.deny_after_entity_links is not None:
+            properties.append(DisplayedProperty("deny_after_entity_links", self.deny_after_entity_links))
         if self.set_time_grain_access is not None:
             properties.append(DisplayedProperty("set_time_grain", self.set_time_grain_access.name))
         if self.set_date_part_access is not None:

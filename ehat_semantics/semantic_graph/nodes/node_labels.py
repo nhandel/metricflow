@@ -29,6 +29,15 @@ class ConfiguredEntityLabel(EhatGraphLabel, Singleton):
 
 
 @fast_frozen_dataclass(order=False)
+class AggregatedRowsLabel(EhatGraphLabel, Singleton):
+    """Label for nodes that only lead to dimensions that are calculated from many rows."""
+
+    @classmethod
+    def get_instance(cls) -> AggregatedRowsLabel:  # noqa: D102
+        return cls._get_instance()
+
+
+@fast_frozen_dataclass(order=False)
 class TimeDimensionLabel(EhatGraphLabel, Singleton):
     """Label for time dimension nodes."""
 
