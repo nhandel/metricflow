@@ -260,7 +260,11 @@ class DefaultSqlExpressionRenderer(SqlExpressionRenderer):
 
     def visit_function_expr(self, node: SqlAggregateFunctionExpression) -> SqlExpressionRenderResult:
         """Render a function call like CONCAT(a, b)."""
-        args_rendered = [self.render_sql_expr(x) for x in node.sql_function_args]
+        args_rendered = [
+            # With a whole number or a DECIMAL, some engines return a DECIMAL.
+            self._render_as_double(x) if node.sql_function is SqlFunction.STDDEV_SAMP else self.render_sql_expr(x)
+            for x in node.sql_function_args
+        ]
         combined_params = SqlBindParameterSet()
         for arg_rendered in args_rendered:
             combined_params = combined_params.merge(arg_rendered.bind_parameter_set)

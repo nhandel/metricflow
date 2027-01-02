@@ -44,6 +44,32 @@
   rows:
     - [1000]
 
+- name: standard_deviation
+  about: "Of the calls with a response time. For MEDIC, 60, 180 and 240 are 100, 20 and 80 away from their average of 160, so it's the square root of 16800 / 2."
+  metrics: [fire_response_seconds_stddev, avg_fire_response_seconds_direct]
+  group_by: [fire_dispatch__unit_type]
+  columns: [fire_dispatch__unit_type, fire_response_seconds_stddev, avg_fire_response_seconds_direct]
+  rows:
+    - ["ENGINE", 622.2539674441618, 560]
+    - ["MEDIC", 91.6515138991168, 160]
+  metricflow_v2:
+    cause: converter
+    about: "MetricFlow v2's converter doesn't read `stddev`."
+
+- name: standard_deviation_of_one_value
+  about: "60 and 120 seconds on January 30, and only one response time on each of the other days. call_6 on February 2 has none."
+  metrics: [fire_response_seconds_stddev]
+  group_by: [metric_time__day]
+  columns: [metric_time__day, fire_response_seconds_stddev]
+  rows:
+    - [2026-01-30, 42.42640687119285]
+    - [2026-01-31, null]
+    - [2026-02-01, null]
+    - [2026-02-02, null]
+  metricflow_v2:
+    cause: converter
+    about: "As in standard_deviation."
+
 - name: closing_balance
   about: "Backlog on the last day of each month. Castro has no row that day in January."
   metrics: [ending_open_311_backlog]

@@ -270,7 +270,7 @@ def test_simple_metric_aggregation_node(
     sum_spec = SimpleMetricInputSpec(
         element_name="bookings",
     )
-    sum_boolean_spec = SimpleMetricInputSpec(
+    sum_of_condition_spec = SimpleMetricInputSpec(
         element_name="instant_bookings",
     )
     avg_spec = SimpleMetricInputSpec(
@@ -279,7 +279,12 @@ def test_simple_metric_aggregation_node(
     count_distinct_spec = SimpleMetricInputSpec(
         element_name="bookers",
     )
-    simple_metric_input_specs: List[SimpleMetricInputSpec] = [sum_spec, sum_boolean_spec, avg_spec, count_distinct_spec]
+    simple_metric_input_specs: List[SimpleMetricInputSpec] = [
+        sum_spec,
+        sum_of_condition_spec,
+        avg_spec,
+        count_distinct_spec,
+    ]
     simple_metric_input_source_node = ehat_engine_test_fixture_mapping[
         SemanticManifestSetup.SIMPLE_MANIFEST
     ].read_node_mapping["bookings_source"]
@@ -1056,7 +1061,7 @@ def test_combine_output_node(
     sum_spec = SimpleMetricInputSpec(
         element_name="bookings",
     )
-    sum_boolean_spec = SimpleMetricInputSpec(
+    sum_of_condition_spec = SimpleMetricInputSpec(
         element_name="instant_bookings",
     )
     count_distinct_spec = SimpleMetricInputSpec(
@@ -1084,7 +1089,7 @@ def test_combine_output_node(
     )
 
     # Build agg simple-metric inputs node
-    simple_metric_input_specs_2 = [sum_boolean_spec, count_distinct_spec]
+    simple_metric_input_specs_2 = [sum_of_condition_spec, count_distinct_spec]
     selector_node_for_measure_2 = SelectorNode.create(
         parent_node=simple_metric_input_source_node,
         include_specs=InstanceSpecSet(
