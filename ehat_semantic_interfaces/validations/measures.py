@@ -416,9 +416,7 @@ class MeasureAggregationRule(SemanticManifestValidationRule[SemanticManifestT], 
         return next((agg for agg in aggs if agg.uses_one_row), None)
 
     @staticmethod
-    def _find_problems_with_one_row(
-        metric: Metric, measures: Sequence[Tuple[SemanticModel, Measure]]
-    ) -> Iterable[str]:
+    def _find_problems_with_one_row(metric: Metric, measures: Sequence[Tuple[SemanticModel, Measure]]) -> Iterable[str]:
         agg = MeasureAggregationRule._find_one_row_aggregation(metric, measures)
         if agg is None:
             return

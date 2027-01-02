@@ -574,7 +574,7 @@ def test_rows(
         (("shipped_orders", "open_revenue"), 2),
         (("last_price", "last_packed_price"), 2),
         (("last_price", "last_shipped_price"), 2),
-        # Without the `where`, the filter is a `CASE` in the aggregation.
+        # The filter of a metric can still be a `CASE` in the aggregation.
         (("revenue", "filtered_revenue"), 1),
         (("open_revenue", "filtered_open_revenue"), 1),
         (("open_revenue", "filtered_revenue"), 2),
@@ -591,6 +591,8 @@ def test_shared_reads(metric_names: Sequence[str], expected_reads: int) -> None:
     sql = EhatCompiler(_load_manifest(yaml, "shop"), SqlEngine.DUCKDB).compile(metric_names, (_MONTH,)).sql
     if sql.count("FROM shop.eh_test_rows_orders") != expected_reads:
         pytest.fail(f"Expected {expected_reads} reads in\n{sql}")
+    if (sql.count("GROUP BY") == 1) != (expected_reads == 1):
+        pytest.fail(f"Expected one aggregation if there's one read, and otherwise one for each in\n{sql}")
 
 
 @pytest.mark.parametrize("engine_type", tuple(SqlEngine))
