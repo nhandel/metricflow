@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Set
 
 from typing_extensions import override
 
-from ehat_pydantic_shim import Field, validator
+from ehat_pydantic_shim import Field, root_validator, validator
 from ehat_semantic_interfaces.enum_extension import assert_values_exhausted
 from ehat_semantic_interfaces.errors import ParsingException
 from ehat_semantic_interfaces.implementations.base import (
@@ -27,6 +27,7 @@ from ehat_semantic_interfaces.implementations.filters.where_filter import (
     PydanticWhereFilterIntersection,
 )
 from ehat_semantic_interfaces.implementations.metadata import PydanticMetadata
+from ehat_semantic_interfaces.parsing.sum_boolean import check_for_sum_boolean
 from ehat_semantic_interfaces.parsing.yaml_loader import PARSING_CONTEXT_KEY
 from ehat_semantic_interfaces.protocols import Metric, ProtocolHint
 from ehat_semantic_interfaces.protocols.metric import ConversionTypeParams
@@ -252,6 +253,12 @@ class PydanticMetric(HashableBaseModel, ModelWithMetadataParsing, ProtocolHint[M
     label: Optional[str] = None
     config: Optional[PydanticSemanticLayerElementConfig]
     time_granularity: Optional[str] = None
+
+    @root_validator(pre=True)
+    @classmethod
+    def _check_for_sum_boolean(cls, values: PydanticParseableValueType) -> PydanticParseableValueType:
+        check_for_sum_boolean(values)
+        return values
 
     @validator("default_paths", pre=True)
     @classmethod

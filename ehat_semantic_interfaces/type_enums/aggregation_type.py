@@ -10,11 +10,12 @@ class AggregationType(ExtendedEnum):
     MIN = "min"
     MAX = "max"
     COUNT_DISTINCT = "count_distinct"
-    SUM_BOOLEAN = "sum_boolean"
     AVERAGE = "average"
     PERCENTILE = "percentile"
     MEDIAN = "median"
     COUNT = "count"
+    # The sample standard deviation, which divides by the number of values minus one. NULL for fewer than two values.
+    STDDEV = "stddev"
     # Whether the `expr` is true for at least one row.
     ANY = "any"
     # The `expr` in the row with the lowest or highest `order_by`. In a metric, that's one row for each group of the query, and

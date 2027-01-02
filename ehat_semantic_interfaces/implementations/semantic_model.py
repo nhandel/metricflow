@@ -4,10 +4,11 @@ from typing import List, Optional, Sequence
 
 from typing_extensions import override
 
-from ehat_pydantic_shim import Field
+from ehat_pydantic_shim import Field, root_validator
 from ehat_semantic_interfaces.implementations.base import (
     HashableBaseModel,
     ModelWithMetadataParsing,
+    PydanticParseableValueType,
 )
 from ehat_semantic_interfaces.implementations.element_config import (
     PydanticSemanticLayerElementConfig,
@@ -17,6 +18,7 @@ from ehat_semantic_interfaces.implementations.elements.entity import PydanticEnt
 from ehat_semantic_interfaces.implementations.elements.measure import PydanticMeasure
 from ehat_semantic_interfaces.implementations.metadata import PydanticMetadata
 from ehat_semantic_interfaces.implementations.node_relation import PydanticNodeRelation
+from ehat_semantic_interfaces.parsing.sum_boolean import check_for_sum_boolean
 from ehat_semantic_interfaces.protocols import (
     ProtocolHint,
     SemanticModel,
@@ -64,6 +66,12 @@ class PydanticSemanticModel(HashableBaseModel, ModelWithMetadataParsing, Protoco
 
     metadata: Optional[PydanticMetadata]
     config: Optional[PydanticSemanticLayerElementConfig]
+
+    @root_validator(pre=True)
+    @classmethod
+    def _check_for_sum_boolean(cls, values: PydanticParseableValueType) -> PydanticParseableValueType:
+        check_for_sum_boolean(values)
+        return values
 
     @property
     def entity_references(self) -> List[LinkableElementReference]:  # noqa: D102

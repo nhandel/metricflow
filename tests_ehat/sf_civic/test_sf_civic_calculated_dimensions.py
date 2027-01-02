@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime
+import json
 import logging
 from pathlib import Path
 from typing import Mapping, Optional, Sequence
@@ -288,7 +289,6 @@ def test_filter_with_two_offsets(
         ("dbi_inspection_lines", {"agg": "count"}, {"measure": "some_count"}, "has no measure `some_count`"),
         ("dbi_inspection_lines", {"agg": "count"}, {"measure": "parking_meter_count"}, "It's in `parking_meters`"),
         ("dbi_inspection_lines", {"agg": "count"}, {"name": "some_measure"}, "has a measure with the same name"),
-        ("dbi_inspection_lines", {"agg": "sum_boolean"}, {}, "Use a measure with `agg: count` and a `where`"),
         ("fire_ems_calls", {"agg": "percentile"}, {"entity": "geo"}, "which requires agg_params.percentile"),
         (
             "fire_ems_calls",
@@ -367,6 +367,13 @@ def _own_max_by(model_name: str, **settings: object) -> Mapping[str, object]:
         ),
         (
             {
+                "type": "simple",
+                "type_params": {"measure": {"name": "fire_response_seconds_stddev", "fill_nulls_with": 0}},
+            },
+            "isn't valid. `fill_nulls_with` isn't available for `stddev`, as there's no standard deviation for fewer than two",
+        ),
+        (
+            {
                 "type": "cumulative",
                 "type_params": {
                     "cumulative_type_params": {"metric": {"name": "last_issued_permit_cost"}, "period_agg": "average"}
@@ -434,6 +441,25 @@ def test_invalid_metric(
     issues = EhatCompiler(manifest, SqlEngine.DUCKDB).validate().issues
     expected_text = f"Metric `some_metric` {message}"
     assert any(expected_text in issue.message for issue in issues if issue.level == "ERROR"), issues
+
+
+def test_sum_boolean(sf_civic_manifest: PydanticSemanticManifest) -> None:
+    """The error has the replacement for a measure and for a metric with its own aggregation."""
+    manifest = json.loads(sf_civic_manifest.json())
+    (calls,) = (model for model in manifest["semantic_models"] if model["name"] == "fire_ems_calls")
+    calls["measures"].append({"name": "medic_calls", "agg": "sum_boolean", "expr": "unit_type = 'MEDIC'"})
+    aggregation = {"semantic_model": "fire_ems_calls", "agg": "sum_boolean"}
+    type_params = {"expr": "unit_type = 'ENGINE'", "metric_aggregation_params": aggregation}
+    manifest["metrics"].append({"name": "engine_calls", "type": "simple", "type_params": type_params})
+    (issue,) = EhatCompiler.from_manifest_json(json.dumps(manifest), SqlEngine.DUCKDB).validate().issues
+    assert issue.level == "ERROR" and issue.detail is not None
+    for text in (
+        "`expr: CASE WHEN unit_type = 'MEDIC' THEN 1 ELSE 0 END`",
+        "`agg: count` without an `expr` and with `where: unit_type = 'MEDIC'`",
+        "`expr: CASE WHEN unit_type = 'ENGINE' THEN 1 ELSE 0 END`",
+        """`agg: count` with `expr: "1"`, and a `filter` on dimensions that says the same as `unit_type = 'ENGINE'`""",
+    ):
+        assert text in issue.detail
 
 
 def test_count_of_rows_in_metric(
