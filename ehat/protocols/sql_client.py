@@ -62,6 +62,7 @@ class SqlEngine(Enum):
                 can_merge_join_keys=True,
                 # It can't partition by a FLOAT64.
                 can_partition_by_any_type=False,
+                has_percentile_for_group_by=False,
             )
         elif self is SqlEngine.CLICKHOUSE:
             return SqlEngineFeatures(has_tested_optimizers=True, has_ambiguous_alias_resolution=True)
@@ -79,7 +80,9 @@ class SqlEngine(Enum):
             return SqlEngineFeatures(has_tested_optimizers=True)
         elif self is SqlEngine.REDSHIFT:
             # It's not documented in which time zone `DATE_TRUNC` cuts off a TIMESTAMPTZ value.
-            return SqlEngineFeatures(has_tested_optimizers=True, can_merge_join_keys=True)
+            return SqlEngineFeatures(
+                has_tested_optimizers=True, can_merge_join_keys=True, can_mix_percentile_values=False
+            )
         else:
             assert_values_exhausted(self)
 

@@ -1,0 +1,46 @@
+# Inspections. permit_0 fails the first one and passes the second one. The inspection of permit_2 has no result, and permit_3 and
+# permit_4 have no inspections. permit_9 isn't in the permits, and the last inspection is for a complaint.
+table_snapshot:
+  table_name: fct_building_inspections
+  column_definitions:
+    - name: inspection_id
+      type: STRING
+    - name: permit_record_id
+      type: STRING
+    - name: permit_number
+      type: STRING
+    - name: linked_complaint_number
+      type: STRING
+    - name: parcel_number
+      type: STRING
+    - name: appointment_date
+      type: TIME
+    - name: weather_date
+      type: TIME
+    - name: geo_id
+      type: STRING
+    - name: tenant_id
+      type: STRING
+    - name: department_code
+      type: STRING
+    - name: inspection_code
+      type: STRING
+    - name: inspection_description
+      type: STRING
+    - name: result
+      type: STRING
+    - name: reference_number_type
+      type: STRING
+    - name: is_site_visit
+      type: INT
+    - name: is_passed
+      type: INT
+    - name: is_failed
+      type: INT
+  rows:
+    - ["inspection_0", "permit_0", "1000", null, "0001-001", "2026-01-12", "2026-01-12", "geo_castro", "tenant_central", "DBI", "100", "final", "FAILED", "permit", "1", "0", "1"]
+    - ["inspection_1", "permit_0", "1000", null, "0001-001", "2026-01-20", "2026-01-20", "geo_castro", "tenant_central", "DBI", "100", "final", "PASSED", "permit", "1", "1", "0"]
+    - ["inspection_2", "permit_1", "1001", null, "0001-001", "2026-01-22", "2026-01-22", "geo_mission", "tenant_south", "DBI", "100", "final", "PASSED", "permit", "1", "1", "0"]
+    - ["inspection_3", "permit_2", "1002", null, "0001-001", "2026-03-02", "2026-03-02", "geo_mission", "tenant_south", "DBI", "500", "auto close", null, "permit", "0", "0", "0"]
+    - ["inspection_4", "permit_9", "1009", null, "0001-001", "2026-01-14", "2026-01-14", "geo_mission", "tenant_south", "DBI", "100", "final", "FAILED", "permit", "1", "0", "1"]
+    - ["inspection_5", null, null, "complaint_0", "0001-001", "2026-01-15", "2026-01-15", "geo_castro", "tenant_central", "DBI", "200", "complaint", null, "complaint", "1", "0", "0"]

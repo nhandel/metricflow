@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import itertools
 import logging
+from collections.abc import Set
 from dataclasses import dataclass
 from typing import List, Optional, Sequence
 
@@ -17,11 +18,13 @@ from ehat.dataflow.dataflow_plan_visitor import DataflowPlanNodeVisitor
 from ehat.dataflow.nodes.add_generated_uuid import AddGeneratedUuidColumnNode
 from ehat.dataflow.nodes.aggregate_simple_metric_inputs import AggregateSimpleMetricInputsNode
 from ehat.dataflow.nodes.alias_specs import AliasSpecsNode
+from ehat.dataflow.nodes.calculate_dimension import CalculateDimensionNode
 from ehat.dataflow.nodes.combine_aggregated_outputs import CombineAggregatedOutputsNode
 from ehat.dataflow.nodes.compute_conditional_simple_metrics import ComputeConditionalSimpleMetricsNode
 from ehat.dataflow.nodes.compute_metrics import ComputeMetricsNode
 from ehat.dataflow.nodes.constrain_time import ConstrainTimeRangeNode
 from ehat.dataflow.nodes.filter_elements import SelectorNode
+from ehat.dataflow.nodes.join_aggregated_dimensions import JoinAggregatedDimensionsNode
 from ehat.dataflow.nodes.join_conversion_events import JoinConversionEventsNode
 from ehat.dataflow.nodes.join_over_time import JoinOverTimeRangeNode
 from ehat.dataflow.nodes.join_to_base import JoinOnEntitiesNode
@@ -135,13 +138,22 @@ class ComputeMetricsBranchCombiner(DataflowPlanNodeVisitor[ComputeMetricsBranchC
     is propagated up to the result at the root node.
     """
 
-    def __init__(  # noqa: D107
+    def __init__(
         self,
         left_branch_node: DataflowPlanNode,
         branch_combiner_cache: ResultCache[
             tuple[DataflowPlanNode, DataflowPlanNode], ComputeMetricsBranchCombinerResult
         ],
+        metric_names_to_keep_apart: Set[str] = frozenset(),
     ) -> None:
+        """Initializer.
+
+        Args:
+            left_branch_node: The branch that others are combined with.
+            branch_combiner_cache: The results for branches that were already compared.
+            metric_names_to_keep_apart: Simple metrics that can't be next to each other in a SELECT, only next to others.
+        """
+        self._metric_names_to_keep_apart = metric_names_to_keep_apart
         self._current_left_node: DataflowPlanNode = left_branch_node
         self._branch_combiner_cache = branch_combiner_cache
 
@@ -331,6 +343,20 @@ class ComputeMetricsBranchCombiner(DataflowPlanNodeVisitor[ComputeMetricsBranchC
             )
             return ComputeMetricsBranchCombinerResult()
 
+        if all(
+            any(
+                name in self._metric_names_to_keep_apart
+                for name in aggregate_node.null_fill_value_mapping.element_name_to_null_fill_value
+            )
+            for aggregate_node in (self._current_left_node, current_right_node)
+        ):
+            self._log_combine_failure(
+                left_node=self._current_left_node,
+                right_node=current_right_node,
+                combine_failure_reason="both have a metric that can't be next to another one of that kind",
+            )
+            return ComputeMetricsBranchCombinerResult()
+
         combined_node = AggregateSimpleMetricInputsNode.create(
             parent_node=combined_parent_node,
             null_fill_value_mapping=self._current_left_node.null_fill_value_mapping.merge(
@@ -490,6 +516,18 @@ class ComputeMetricsBranchCombiner(DataflowPlanNodeVisitor[ComputeMetricsBranchC
             )
             return ComputeMetricsBranchCombinerResult()
 
+        # Metrics that choose a row by a different `order_by` are calculated separately.
+        left_columns, right_columns = (
+            set(selector_node.include_specs.metadata_specs) for selector_node in (self._current_left_node, node)
+        )
+        if left_columns and right_columns and left_columns != right_columns:
+            self._log_combine_failure(
+                left_node=self._current_left_node,
+                right_node=current_right_node,
+                combine_failure_reason="the metrics choose rows with different columns",
+            )
+            return ComputeMetricsBranchCombinerResult()
+
         # De-dupe so that we don't see the same spec twice in include specs. For example, this can happen with dimension
         # specs since any branch that is merged together needs to output the same set of dimensions.
         combined_node = SelectorNode.create(
@@ -559,6 +597,18 @@ class ComputeMetricsBranchCombiner(DataflowPlanNodeVisitor[ComputeMetricsBranchC
 
     @override
     def visit_min_max_node(self, node: MinMaxNode) -> ComputeMetricsBranchCombinerResult:
+        self._log_visit_node_type(node)
+        return self._default_handler(node)
+
+    @override
+    def visit_join_aggregated_dimensions_node(
+        self, node: JoinAggregatedDimensionsNode
+    ) -> ComputeMetricsBranchCombinerResult:
+        self._log_visit_node_type(node)
+        return self._default_handler(node)
+
+    @override
+    def visit_calculate_dimension_node(self, node: CalculateDimensionNode) -> ComputeMetricsBranchCombinerResult:
         self._log_visit_node_type(node)
         return self._default_handler(node)
 

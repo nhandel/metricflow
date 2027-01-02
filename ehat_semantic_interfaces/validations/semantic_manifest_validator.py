@@ -9,6 +9,7 @@ from ehat_semantic_interfaces.protocols import SemanticManifest, SemanticManifes
 from ehat_semantic_interfaces.validations.agg_time_dimension import (
     AggregationTimeDimensionRule,
 )
+from ehat_semantic_interfaces.validations.aggregated_dimensions import AggregatedDimensionRule
 from ehat_semantic_interfaces.validations.default_paths import DefaultPathRule
 from ehat_semantic_interfaces.validations.dimension_const import DimensionConsistencyRule
 from ehat_semantic_interfaces.validations.element_const import ElementConsistencyRule
@@ -23,6 +24,7 @@ from ehat_semantic_interfaces.validations.labels import (
 )
 from ehat_semantic_interfaces.validations.measures import (
     CountAggregationExprRule,
+    MeasureAggregationRule,
     MeasureConstraintAliasesRule,
     MeasuresNonAdditiveDimensionRule,
     MetricMeasuresRule,
@@ -48,6 +50,7 @@ from ehat_semantic_interfaces.validations.time_dimension_has_granularity import 
     TimeDimensionHasGranularityRule,
 )
 from ehat_semantic_interfaces.validations.time_spines import TimeSpineRule
+from ehat_semantic_interfaces.validations.top_level_dimensions import TopLevelDimensionRule
 from ehat_semantic_interfaces.validations.unique_valid_name import (
     PrimaryEntityDimensionPairs,
     UniqueAndValidNameRule,
@@ -109,6 +112,9 @@ class SemanticManifestValidator(Generic[SemanticManifestT]):
         TimeDimensionHasGranularityRule[SemanticManifestT](),
         SimpleMetricExprRule[SemanticManifestT](),
         DefaultPathRule[SemanticManifestT](),
+        AggregatedDimensionRule[SemanticManifestT](),
+        MeasureAggregationRule[SemanticManifestT](),
+        TopLevelDimensionRule[SemanticManifestT](),
     )
 
     def __init__(

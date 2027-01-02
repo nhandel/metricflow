@@ -36,6 +36,9 @@ from ehat_semantic_interfaces.protocols.time_spine import (  # noqa:F401
     TimeSpine,
     TimeSpinePrimaryColumn,
 )
+from ehat_semantic_interfaces.protocols.top_level_dimension import (  # noqa:F401
+    TopLevelDimension,
+)
 from ehat_semantic_interfaces.protocols.where_filter import (  # noqa:F401
     WhereFilter,
     WhereFilterIntersection,

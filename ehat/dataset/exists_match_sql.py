@@ -1,27 +1,23 @@
 from __future__ import annotations
 
-import dataclasses
 import logging
 import typing
 from collections.abc import Sequence
-from typing import Optional, Tuple
+from typing import Tuple
 
 from ehat_semantics.dag.id_prefix import StaticIdPrefix
 from ehat_semantics.dag.sequential_id import SequentialIdGenerator
 from ehat_semantics.model.semantic_manifest_lookup import SemanticManifestLookup
-from ehat_semantics.model.semantics.exists_dimension_lookup import ExistsDimension
 from ehat_semantics.specs.column_assoc import ColumnAssociationResolver
 from ehat_semantics.specs.each_group_by import EachGroupBy
 from ehat_semantics.specs.where_filter.exists_match import ExistsMatch
 from ehat_semantics.sql.reserved_words import mark_name_in_filter
 from ehat_semantics.sql.sql_exprs import (
-    SqlAggregateFunctionExpression,
     SqlCaseExpression,
     SqlColumnReferenceExpression,
     SqlComparison,
     SqlComparisonExpression,
     SqlExpressionNode,
-    SqlFunction,
     SqlIsNullExpression,
     SqlStringExpression,
 )
@@ -36,21 +32,6 @@ if typing.TYPE_CHECKING:
     from ehat.dataset.convert_semantic_model import SemanticModelToDataSetConverter
 
 logger = logging.getLogger(__name__)
-
-
-def create_joined_column(
-    table_alias: str, column_name: str, column_alias: str, exists_dimension: Optional[ExistsDimension]
-) -> SqlSelectColumn:
-    """Select a column from the side of an outer join that can have no row.
-
-    If it's a dimension that only depends on an `EXISTS`, NULL means that there's no row, so use the value for that. e.g.
-    `COALESCE(subq_1.is_gift, FALSE)`.
-    """
-    expr: SqlExpressionNode = SqlColumnReferenceExpression.from_column_reference(table_alias, column_name)
-    if exists_dimension is not None and exists_dimension.sql_expr_without_row is not None:
-        value_expr = SqlStringExpression.create(exists_dimension.sql_expr_without_row, used_columns=())
-        expr = SqlAggregateFunctionExpression.create(SqlFunction.COALESCE, (expr, value_expr))
-    return SqlSelectColumn(expr=expr, column_alias=column_alias)
 
 
 class ExistsMatchSqlBuilder:
@@ -88,7 +69,7 @@ class ExistsMatchSqlBuilder:
     ) -> None:
         self._column_association_resolver = column_association_resolver
         self._semantic_model_lookup = semantic_manifest_lookup.semantic_model_lookup
-        self._exists_dimension_lookup = semantic_manifest_lookup.exists_dimension_lookup
+        self._aggregated_dimension_lookup = semantic_manifest_lookup.aggregated_dimension_lookup
         self._data_set_converter = data_set_converter
 
     @staticmethod
@@ -194,30 +175,15 @@ class ExistsMatchSqlBuilder:
             ),
         )
 
-    def create_optional_join(self, exists_match: ExistsMatch, entity_expr: SqlExpressionNode) -> SqlJoinDescription:
-        """Join a column with the name `ExistsMatch.column_name`, which is NULL if there is no match.
-
-        This is for the SELECT that reads a model, as the SQL in an `expr` is written for the columns of the table. The join
-        is left out if that column isn't used.
-        """
-        join_desc = self._create_join(
-            left_expr=entity_expr,
-            right_source=self._select_matching_entities(exists_match, entity_column_name=exists_match.column_name),
-            right_alias=self._next_table_alias(),
-            right_column_name=exists_match.column_name,
-        )
-        return dataclasses.replace(join_desc, only_for_column=exists_match.column_name)
-
     def _select_matching_entities(
         self,
         exists_match: ExistsMatch,
-        entity_column_name: Optional[str] = None,
         field_names: Sequence[str] = (),
     ) -> SqlSelectStatementNode:
         """Select the entities with a row that meets the condition, each of them once.
 
-        By default, the column has the name of the entity. With fields, select each combination of their values for the entity
-        once. Rows that don't have any of the values aren't used.
+        With fields, select each combination of their values for the entity once. Rows that don't have any of the values aren't
+        used.
         """
         model_name = exists_match.model_reference.semantic_model_name
         fields_node = self._select_fields(exists_match)
@@ -227,7 +193,7 @@ class ExistsMatchSqlBuilder:
         output_columns = (
             SqlSelectColumn(
                 expr=entity_column.reference_from(fields_alias),
-                column_alias=entity_column_name or entity_column.column_alias,
+                column_alias=entity_column.column_alias,
             ),
             *(
                 SqlSelectColumn(expr=name_to_column[name].reference_from(fields_alias), column_alias=name)
@@ -268,19 +234,36 @@ class ExistsMatchSqlBuilder:
             LEFT OUTER JOIN (<products>) subq_2
             ON subq_1.product = subq_2.product
         """
-        row_data_set = self._create_data_set(exists_match, link=None, model_reference=exists_match.model_reference)
+        row_data_set: SqlDataSet = self._data_set_converter.create_sql_source_data_set(exists_match.model_reference)
         row_alias = self._next_table_alias()
         entity_column_name = self._find_column_name(row_data_set, exists_match.entity_reference.element_name)
         select_columns = [self._create_column(row_alias, entity_column_name, entity_column_name)]
         join_descs: list[SqlJoinDescription] = []
         link_to_data_set: dict[Tuple[EntityReference, SemanticModelReference], Tuple[SqlDataSet, str]] = {}
         for field in exists_match.fields:
+            aggregated_dimension = self._aggregated_dimension_lookup.find_for_element(
+                SemanticModelElementReference(field.model_reference.semantic_model_name, field.element_name)
+            )
+            if aggregated_dimension is not None and field.link is not None:
+                join_desc, conversion_result = self._data_set_converter.join_aggregated_dimension(
+                    aggregated_dimension,
+                    key_expr=SqlColumnReferenceExpression.from_column_reference(
+                        row_alias, self._find_column_name(row_data_set, field.link.element_name)
+                    ),
+                    entity_links=(),
+                )
+                join_descs.append(join_desc)
+                # For a date, the first column has the time granularity in the definition.
+                select_columns.append(
+                    SqlSelectColumn(conversion_result.select_columns[0].expr, column_alias=field.name)
+                )
+                continue
             if field.link is None:
                 data_set, alias = row_data_set, row_alias
             elif (field.link, field.model_reference) in link_to_data_set:
                 data_set, alias = link_to_data_set[(field.link, field.model_reference)]
             else:
-                data_set = self._create_data_set(exists_match, field.link, field.model_reference)
+                data_set = self._data_set_converter.create_sql_source_data_set(field.model_reference)
                 alias = self._next_table_alias()
                 link_to_data_set[(field.link, field.model_reference)] = (data_set, alias)
                 linked_entity = self._semantic_model_lookup.get_joined_entity_reference(
@@ -297,13 +280,9 @@ class ExistsMatchSqlBuilder:
                         right_column_name=self._find_column_name(data_set, linked_entity.element_name),
                     )
                 )
-            exists_dimension = self._exists_dimension_lookup.get(field.model_reference, field.element_name)
             select_columns.append(
-                create_joined_column(
-                    alias,
-                    self._find_column_name(data_set, field.element_name),
-                    column_alias=field.name,
-                    exists_dimension=exists_dimension if field.link is not None else None,
+                self._create_column(
+                    alias, self._find_column_name(data_set, field.element_name), column_alias=field.name
                 )
             )
         return SqlSelectStatementNode.create(
@@ -312,22 +291,6 @@ class ExistsMatchSqlBuilder:
             from_source=row_data_set.checked_sql_select_node,
             from_source_alias=row_alias,
             join_descs=tuple(join_descs),
-        )
-
-    def _create_data_set(
-        self, exists_match: ExistsMatch, link: Optional[EntityReference], model_reference: SemanticModelReference
-    ) -> SqlDataSet:
-        """Read a model, with only those dimensions with an `EXISTS` that are fields in the condition.
-
-        The others could need the rows that are read here, which would never end.
-        """
-        return self._data_set_converter.create_sql_source_data_set(
-            model_reference,
-            exists_dimension_names=tuple(
-                field.element_name
-                for field in exists_match.fields
-                if field.link == link and field.model_reference == model_reference
-            ),
         )
 
     @staticmethod

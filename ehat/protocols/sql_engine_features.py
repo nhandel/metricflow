@@ -8,7 +8,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class SqlEngineFeatures:
-    """What the optimizers need to know about a SQL engine.
+    """What ehat needs to know about a SQL engine before it renders the SQL, mostly for the optimizers.
 
     An optimizer that only works on some engines should check a field here instead of the name of the engine.
     """
@@ -33,3 +33,9 @@ class SqlEngineFeatures:
 
     # Whether `k` is `COALESCE(a.k, b.k)` after `a FULL OUTER JOIN b USING (k)`.
     can_merge_join_keys: bool = False
+
+    # Whether the exact percentile works with GROUP BY. If not, it's only a window function.
+    has_percentile_for_group_by: bool = True
+
+    # Whether a SELECT can have percentiles of different values, e.g. the medians of `amount` and `tax`.
+    can_mix_percentile_values: bool = True

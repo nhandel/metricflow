@@ -288,8 +288,8 @@ def test_legacy_measure_convert_count_rule_does_not_change_non_count_measures() 
     assert non_count_measure == original_measure, "Measure should not have been changed, but was."
 
 
-def test_legacy_measure_convert_count_rule_raises_when_count_without_expr() -> None:
-    """Measure with agg type COUNT without expr should raise the expected error."""
+def test_legacy_measure_convert_count_rule_counts_rows_without_expr() -> None:
+    """Without an expr, a measure with agg type COUNT counts the rows."""
     semantic_model = get_empty_semantic_model()
     semantic_model.measures = [PydanticMeasure(name="missing_expr_count", agg=AggregationType.COUNT)]
 
@@ -299,11 +299,8 @@ def test_legacy_measure_convert_count_rule_raises_when_count_without_expr() -> N
         project_configuration=EXAMPLE_PROJECT_CONFIGURATION,
     )
 
-    with pytest.raises(
-        ModelTransformError,
-        match="uses a COUNT aggregation, which requires an expr to be provided",
-    ):
-        ConvertCountToSumRule.transform_model(manifest)
+    (measure,) = ConvertCountToSumRule.transform_model(manifest).semantic_models[0].measures
+    assert (measure.agg, measure.expr) == (AggregationType.SUM, "1")
 
 
 def test_legacy_measure_convert_count_rule_leaves_expr_one_but_sets_sum() -> None:

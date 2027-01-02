@@ -1,0 +1,65 @@
+# Dimensions that are calculated from many rows, e.g. whether a permit ever failed an inspection. See the section "Calculate one
+# value for each order" in ehat's README. dbt doesn't know a dimension with a `measure`, so `scripts/export_semantic_manifest.py`
+# adds these to the semantic models with the rows. Some use a measure from `dbt_project/models/semantic/`, like the metrics.
+#
+# It also has metrics that only use some rows of their table, with `create_metric: true`. dbt doesn't know these settings either.
+
+dbi_inspection_lines:
+  measures:
+    - name: any_failed_inspection
+      agg: any
+      expr: is_failed = 1
+    - name: last_inspection_result
+      description: "The result of the last line on the calendar. It's empty if that one has no result."
+      agg: max_by
+      expr: result
+      agg_params: { order_by: appointment_date }
+    - name: earliest_appointment_date
+      agg: min
+      expr: appointment_date
+    - name: first_passed_inspection_id
+      agg: min_by
+      expr: inspection_id
+      where: is_passed = 1
+      agg_params: { order_by: appointment_date }
+    - { name: passed_inspections, agg: count, where: is_passed = 1, create_metric: true }
+  dimensions:
+    - { name: has_failed_inspection, type: categorical, measure: any_failed_inspection, entity: permit }
+    - { name: latest_inspection_result, type: categorical, measure: last_inspection_result, entity: permit }
+    - name: first_inspection_date
+      type: time
+      type_params: { time_granularity: day }
+      measure: earliest_appointment_date
+      entity: permit
+    - { name: number_of_site_visits, type: categorical, measure: dbi_site_visit_count, entity: permit }
+    - { name: first_passed_inspection, type: categorical, measure: first_passed_inspection_id, entity: permit }
+
+building_permits:
+  measures:
+    - name: last_issued_permit_cost
+      description: "The cost of the permit that was issued last. A permit that isn't issued only counts if no other one is."
+      agg: max_by
+      expr: effective_cost_usd
+      agg_params: { order_by: issued_date }
+      create_metric: true
+    - name: first_filed_permit_cost
+      agg: min_by
+      expr: effective_cost_usd
+      agg_params: { order_by: filed_date }
+      create_metric: true
+
+parking_meters:
+  measures:
+    - { name: parking_meter_count, agg: count }
+  dimensions:
+    - { name: number_of_parking_meters, type: categorical, measure: parking_meter_count, entity: neighborhood }
+
+fire_ems_calls:
+  measures:
+    - { name: fire_response_minutes_avg, agg: average, expr: response_time_seconds / 60.0 }
+    - { name: fire_response_seconds_p50, agg: median, expr: response_time_seconds }
+  dimensions:
+    - { name: average_response_minutes, type: categorical, measure: fire_response_minutes_avg, entity: geo }
+    - { name: median_response_seconds, type: categorical, measure: fire_response_seconds_p50, entity: tenant }
+    - { name: p90_response_seconds, type: categorical, measure: fire_response_seconds_p90, entity: tenant }
+    - { name: number_of_timed_calls, type: categorical, measure: fire_response_timed_count, entity: tenant }

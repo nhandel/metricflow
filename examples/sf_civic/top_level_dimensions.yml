@@ -1,0 +1,34 @@
+# Dimensions that are calculated from other dimensions of the same entity, and from metrics. See the section "Calculate a
+# dimension from other dimensions" in ehat's README. dbt doesn't know them, so `scripts/export_semantic_manifest.py` adds them to the manifest.
+
+dimension:
+  name: inspection_state
+  description: "Whether a permit failed an inspection, had no site visit yet, or else its own status."
+  entity: permit
+  type: categorical
+  dimensions: [has_failed_inspection, number_of_site_visits, permit_status]
+  expr: "CASE WHEN has_failed_inspection THEN 'failed' WHEN number_of_site_visits = 0 THEN 'not visited' ELSE permit_status END"
+---
+dimension:
+  name: has_parking_meters
+  entity: neighborhood
+  type: categorical
+  dimensions: [number_of_parking_meters]
+  expr: number_of_parking_meters > 0
+---
+dimension:
+  name: building_activity
+  description: "How much the permits in a neighborhood cost, over all time."
+  entity: neighborhood
+  type: categorical
+  metrics: [permit_effective_cost_usd]
+  expr: "CASE WHEN permit_effective_cost_usd >= 1000 THEN 'high' WHEN permit_effective_cost_usd > 0 THEN 'some' ELSE 'none' END"
+---
+dimension:
+  name: case_handling
+  description: "Whether most 311 cases in a neighborhood are closed. It's quiet if there are no cases and no parking meters."
+  entity: neighborhood
+  type: categorical
+  dimensions: [number_of_parking_meters]
+  metrics: [cases_311_closure_rate]
+  expr: "CASE WHEN cases_311_closure_rate < 0.5 THEN 'slow' WHEN cases_311_closure_rate IS NULL AND number_of_parking_meters = 0 THEN 'quiet' ELSE 'fast' END"

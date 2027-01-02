@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import itertools
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from ehat_semantics.instances import EntityInstance, InstanceSet
@@ -187,6 +187,8 @@ class NodeEvaluatorForLinkableInstances:
         nodes_available_for_joins: Sequence[DataflowPlanNode],
         node_data_set_resolver: DataflowNodeToSqlSubqueryVisitor,
         time_spine_metric_time_nodes: Sequence[MetricTimeDimensionTransformNode],
+        aggregated_dimension_specs: Sequence[LinkableInstanceSpec] = (),
+        specs_without_rows: Sequence[LinkableInstanceSpec] = (),
     ) -> None:
         """Initializer.
 
@@ -197,6 +199,8 @@ class NodeEvaluatorForLinkableInstances:
             node_data_set_resolver: Figures out what data set is output by a node.
             time_spine_node: If nodes_available_for_joins contains a time spine node, it should be identical to this
             one as there is logic to check for equality.
+            aggregated_dimension_specs: The needed dimensions that have a `measure`.
+            specs_without_rows: If a node is only joined for these, it can't add rows.
         """
         self._semantic_model_lookup = semantic_model_lookup
         self._nodes_available_for_joins = nodes_available_for_joins
@@ -204,6 +208,8 @@ class NodeEvaluatorForLinkableInstances:
         self._partition_resolver = PartitionJoinResolver(self._semantic_model_lookup)
         self._join_evaluator = SemanticModelJoinEvaluator(self._semantic_model_lookup)
         self._time_spine_metric_time_nodes = time_spine_metric_time_nodes
+        self._aggregated_dimension_specs = frozenset(aggregated_dimension_specs)
+        self._specs_without_rows = frozenset(specs_without_rows)
 
     def _get_joined_entity(self, entity_instance: EntityInstance) -> EntityReference:
         """Return the entity to look for in another node when joining on the given one."""
@@ -367,6 +373,9 @@ class NodeEvaluatorForLinkableInstances:
                         and needed_linkable_spec.without_first_entity_link not in specs_from_other_models
                         # A role is never used for elements of the same row, so it's from the joined table.
                         and not self._has_role(right_model_reference, needed_linkable_spec.entity_links[1])
+                        # It can be calculated from the same table, e.g. `order__customer__first_order_at` from orders. The name
+                        # has only one definition.
+                        and needed_linkable_spec not in self._aggregated_dimension_specs
                     ):
                         continue
 
@@ -434,12 +443,16 @@ class NodeEvaluatorForLinkableInstances:
         # Return with the candidate set that can satisfy the most linkable specs at the front.
         return sorted(
             candidates_for_join,
-            key=lambda x: len(x.satisfiable_linkable_specs),
+            key=self._get_usefulness,
             reverse=True,
         )
 
-    @staticmethod
+    def _get_usefulness(self, recipe: JoinLinkableInstancesRecipe) -> int:
+        """Return the number of specs. `specs_without_rows` don't count, so that the other joins are the same without them."""
+        return sum(spec not in self._specs_without_rows for spec in recipe.satisfiable_linkable_specs)
+
     def _update_candidates_that_can_satisfy_linkable_specs(
+        self,
         candidates_for_join: List[JoinLinkableInstancesRecipe],
         already_satisfisfied_linkable_specs: List[LinkableInstanceSpec],
     ) -> List[JoinLinkableInstancesRecipe]:
@@ -471,7 +484,7 @@ class NodeEvaluatorForLinkableInstances:
                 )
         return sorted(
             updated_candidate_data_sets,
-            key=lambda x: len(x.satisfiable_linkable_specs),
+            key=self._get_usefulness,
             reverse=True,
         )
 
@@ -560,7 +573,12 @@ class NodeEvaluatorForLinkableInstances:
             logger.debug(
                 LazyFormat(lambda: f"The next candidate node to be joined is:\n{ehat_pformat(next_candidate)}")
             )
-            join_candidates.append(next_candidate)
+            join_candidates.append(
+                replace(next_candidate, join_type=SqlJoinType.LEFT_OUTER)
+                if self._specs_without_rows.issuperset(next_candidate.satisfiable_linkable_specs)
+                and next_candidate.join_type is SqlJoinType.FULL_OUTER
+                else next_candidate
+            )
 
             # Update the candidates. Since we'll be joined/ing the previously selected candidate, we no longer need
             # to get those linkable specs from the remaining candidates, and we also need to re-rank based on the new

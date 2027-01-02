@@ -6,6 +6,7 @@ from typing import Literal, NoReturn, Optional
 from typing_extensions import override
 
 from ehat_semantic_interfaces.errors import ModelTransformError
+from ehat_semantic_interfaces.implementations.elements.measure import PydanticMeasure
 from ehat_semantic_interfaces.implementations.semantic_manifest import (
     PydanticSemanticManifest,
 )
@@ -26,7 +27,7 @@ class ConvertCountMetricToSumRule(ProtocolHint[SemanticManifestTransformRule[Pyd
     """
 
     TRANSFORMED_AGG_TYPE = AggregationType.SUM
-    # Pattern that matches the CASE WHEN expression produced by _maybe_transform_expression.
+    # Pattern that matches the CASE WHEN expression produced by transform_expression.
     # Used by downstream consumers (e.g. MSIToOSIConverter) to detect and re-qualify converted exprs.
     COUNT_CONVERSION_RE = re.compile(r"^CASE WHEN ([A-Za-z_][A-Za-z0-9_]*) IS NOT NULL THEN 1 ELSE 0 END$")
 
@@ -47,14 +48,12 @@ class ConvertCountMetricToSumRule(ProtocolHint[SemanticManifestTransformRule[Pyd
                         object_name=metric.name,
                         object_type="Metric",
                     )
-                metric.type_params.expr = ConvertCountMetricToSumRule._maybe_transform_expression(
-                    metric.type_params.expr
-                )
+                metric.type_params.expr = ConvertCountMetricToSumRule.transform_expression(metric.type_params.expr)
                 metric.type_params.metric_aggregation_params.agg = ConvertCountMetricToSumRule.TRANSFORMED_AGG_TYPE
         return semantic_manifest
 
     @staticmethod
-    def _maybe_transform_expression(expr: str) -> str:
+    def transform_expression(expr: str) -> str:
         """Transforms the expression if it is not ONE, otherwise returns the expression unchanged."""
         if expr == ONE:
             # Just leave it as SUM(1) if we want to count all
@@ -95,13 +94,24 @@ class ConvertCountToSumRule(ConvertCountMetricToSumRule):
     @staticmethod
     def transform_model(semantic_manifest: PydanticSemanticManifest) -> PydanticSemanticManifest:  # noqa: D102
         for semantic_model in semantic_manifest.semantic_models:
-            for measure in semantic_model.measures:
-                if measure.agg == AggregationType.COUNT:
-                    if measure.expr is None:
-                        ConvertCountMetricToSumRule._throw_missing_expr_error(
-                            object_name=measure.name,
-                            object_type="Metric",
-                        )
-                    measure.expr = ConvertCountMetricToSumRule._maybe_transform_expression(measure.expr)
-                    measure.agg = ConvertCountMetricToSumRule.TRANSFORMED_AGG_TYPE
+            for measure in semantic_model.measures_without_dimension:
+                if measure.agg is AggregationType.COUNT:
+                    converted_measure = ConvertCountToSumRule.convert_measure(measure)
+                    measure.expr = converted_measure.expr
+                    measure.agg = converted_measure.agg
         return semantic_manifest
+
+    @staticmethod
+    def convert_measure(measure: PydanticMeasure) -> PydanticMeasure:
+        """Return a SUM for a COUNT, and other measures as they are. Without an `expr`, a COUNT is for all rows.
+
+        Metrics use this for a measure that a dimension uses too, as that one stays a COUNT in the manifest.
+        """
+        if measure.agg is not AggregationType.COUNT:
+            return measure
+        return measure.copy(
+            update={
+                "expr": ConvertCountMetricToSumRule.transform_expression(measure.expr or ONE),
+                "agg": ConvertCountMetricToSumRule.TRANSFORMED_AGG_TYPE,
+            }
+        )

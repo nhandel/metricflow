@@ -238,6 +238,7 @@ class EhatEngineTestFixture:
             node_output_resolver=self._node_output_resolver.copy(),
             column_association_resolver=self.column_association_resolver,
             source_node_builder=self.source_node_builder,
+            engine_features=self.sql_client.sql_engine_type.features,
         )
 
     @staticmethod

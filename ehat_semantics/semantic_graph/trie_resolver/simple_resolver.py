@@ -52,6 +52,7 @@ class SimpleTrieResolver(DunderNameTrieResolver):
         semantic_graph: SemanticGraph,
         path_finder: EhatPathfinder[SemanticGraphNode, SemanticGraphEdge, AttributeRecipeWriterPath],
         max_path_model_count: Optional[int] = None,
+        always_allow_aggregated_rows: bool = False,
     ) -> None:
         """Initializer.
 
@@ -60,11 +61,13 @@ class SimpleTrieResolver(DunderNameTrieResolver):
             path_finder: The pathfinder to use for traversal.
             max_path_model_count: To handle special cases, the number of semantic models in a path can be limited by
             setting this argument.
+            always_allow_aggregated_rows: See `AttributeRecipeWriterWeightFunction`.
         """
         super().__init__(semantic_graph=semantic_graph, path_finder=path_finder)
         self._verbose_debug_logs = False
         self._result_cache: ResultCache[TrieCacheKey, DunderNameTrie] = ResultCache()
         self._max_path_model_count = max_path_model_count
+        self._always_allow_aggregated_rows = always_allow_aggregated_rows
 
     @override
     def resolve_trie(
@@ -248,7 +251,9 @@ class SimpleTrieResolver(DunderNameTrieResolver):
             initial_path=initial_path,
             target_nodes=target_nodes,
             weight_function=AttributeRecipeWriterWeightFunction(
-                element_filter, max_path_model_count=self._max_path_model_count
+                element_filter,
+                max_path_model_count=self._max_path_model_count,
+                always_allow_aggregated_rows=self._always_allow_aggregated_rows,
             ),
             max_path_weight=MAX_JOIN_HOPS,
             node_allow_set=None,

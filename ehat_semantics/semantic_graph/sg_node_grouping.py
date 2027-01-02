@@ -15,6 +15,7 @@ if typing.TYPE_CHECKING:
         TimeAttributeNode,
     )
     from ehat_semantics.semantic_graph.nodes.entity_nodes import (
+        AggregatedRowsNode,
         ComplexMetricNode,
         ConfiguredEntityNode,
         JoinedModelNode,
@@ -34,6 +35,9 @@ class SemanticGraphNodeTypedCollection:
     """A mutable collection of the nodes in a semantic graph, grouped by type."""
 
     configured_entity_nodes: MutableOrderedSet[ConfiguredEntityNode] = dataclasses.field(
+        default_factory=lambda: MutableOrderedSet()
+    )
+    aggregated_rows_nodes: MutableOrderedSet[AggregatedRowsNode] = dataclasses.field(
         default_factory=lambda: MutableOrderedSet()
     )
     joined_model_nodes: MutableOrderedSet[JoinedModelNode] = dataclasses.field(

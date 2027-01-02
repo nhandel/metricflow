@@ -17,6 +17,7 @@ from ehat_semantics.sql.sql_exprs import (
     SqlArithmeticExpression,
     SqlBetweenExpression,
     SqlCaseExpression,
+    SqlCastToDoubleExpression,
     SqlCastToTimestampExpression,
     SqlColumnAliasReferenceExpression,
     SqlColumnReferenceExpression,
@@ -407,6 +408,19 @@ class DefaultSqlExpressionRenderer(SqlExpressionRenderer):
         return SqlExpressionRenderResult(
             sql=f"CAST({arg_rendered.sql} AS {self.timestamp_data_type})",
             bind_parameter_set=arg_rendered.bind_parameter_set,
+        )
+
+    def visit_cast_to_double_expr(self, node: SqlCastToDoubleExpression) -> SqlExpressionRenderResult:  # noqa: D102
+        arg_rendered = self.render_sql_expr(node.arg)
+        return SqlExpressionRenderResult(
+            sql=f"CAST({arg_rendered.sql} AS {self.double_data_type})",
+            bind_parameter_set=arg_rendered.bind_parameter_set,
+        )
+
+    def _render_as_double(self, expr: SqlExpressionNode) -> SqlExpressionRenderResult:
+        """Render the value as a floating-point number, for a function that gives the result the scale of a DECIMAL."""
+        return self.render_sql_expr(
+            expr if expr.as_cast_to_double_expression else SqlCastToDoubleExpression.create(expr)
         )
 
     def _validate_granularity_for_engine(self, time_granularity: TimeGranularity) -> None:

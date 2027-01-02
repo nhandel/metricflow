@@ -14,7 +14,11 @@ from ehat_semantic_interfaces.references import (
     DimensionReference,
     TimeDimensionReference,
 )
-from ehat_semantic_interfaces.type_enums import DataType, DimensionType, TimeGranularity
+from ehat_semantic_interfaces.type_enums import (
+    DataType,
+    DimensionType,
+    TimeGranularity,
+)
 
 ISO8601_FMT = "YYYY-MM-DD"
 
@@ -50,6 +54,9 @@ class PydanticDimension(HashableBaseModel, ModelWithMetadataParsing):
     is_partition: bool = False
     type_params: Optional[PydanticDimensionTypeParams]
     expr: Optional[str] = None
+    # Both are set if the value is calculated from many rows.
+    measure: Optional[str] = None
+    entity: Optional[str] = None
     metadata: Optional[PydanticMetadata]
     label: Optional[str] = None
     config: Optional[PydanticSemanticLayerElementConfig]
