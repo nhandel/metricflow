@@ -28,6 +28,7 @@ from ehat_semantics.specs.column_assoc import ColumnAssociationResolver
 from ehat_semantics.specs.constant_property_spec import ConstantPropertySpec
 from ehat_semantics.specs.each_group_by import EachGroupBy
 from ehat_semantics.specs.entity_spec import EntitySpec
+from ehat_semantics.specs.group_by_metric_spec import GroupByMetricSpec
 from ehat_semantics.specs.instance_spec import InstanceSpec, LinkableInstanceSpec
 from ehat_semantics.specs.linkable_spec_set import LinkableSpecSet
 from ehat_semantics.specs.metadata_spec import MetadataSpec
@@ -80,7 +81,7 @@ from ehat.dataflow.builder.offset_input_plan import ShiftedInput, input_offset_s
 from ehat.dataflow.builder.offset_spine_filter import OffsetSpineFilter
 from ehat.dataflow.builder.simple_metric_input_spec_properties import SimpleMetricInputSpecProperties
 from ehat.dataflow.builder.source_node import SourceNodeBuilder, SourceNodeSet
-from ehat.dataflow.builder.source_node_recipe import SourceNodeRecipe
+from ehat.dataflow.builder.source_node_recipe import DimensionCalculationRecipe, SourceNodeRecipe
 from ehat.dataflow.builder.time_spine_projection import alias_time_spine, time_spine_projection
 from ehat.dataflow.dataflow_plan import (
     DataflowPlan,
@@ -89,7 +90,6 @@ from ehat.dataflow.dataflow_plan import (
 from ehat.dataflow.nodes.add_generated_uuid import AddGeneratedUuidColumnNode
 from ehat.dataflow.nodes.aggregate_simple_metric_inputs import AggregateSimpleMetricInputsNode
 from ehat.dataflow.nodes.alias_specs import AliasSpecsNode, SpecToAlias
-from ehat.dataflow.nodes.calculate_dimension import DimensionCalculation
 from ehat.dataflow.nodes.combine_aggregated_outputs import CombineAggregatedOutputsNode
 from ehat.dataflow.nodes.compute_metrics import ComputeMetricsNode
 from ehat.dataflow.nodes.constrain_time import ConstrainTimeRangeNode
@@ -1102,7 +1102,7 @@ class DataflowPlanBuilder:
             aggregated_dimension_joins=self._aggregated_dimension_joiner.create_joins(
                 self._aggregated_dimension_joiner.select_specs(
                     self._dimension_calculator.replace_with_inputs(
-                        linkable_specs, dataflow_recipe.dimension_calculations
+                        linkable_specs, tuple(recipe.calculation for recipe in dataflow_recipe.dimension_calculations)
                     )
                 )
             ),
@@ -1293,7 +1293,36 @@ class DataflowPlanBuilder:
                 ),
             )
         )
-        return replace(recipe, dimension_calculations=calculations) if recipe is not None else None
+        if recipe is None:
+            return None
+        return replace(
+            recipe,
+            dimension_calculations=tuple(
+                DimensionCalculationRecipe(
+                    calculation,
+                    metric_nodes=tuple(
+                        self._build_metric_by_entity_node(metric_spec, find_source_node_recipe_input.optimizations)
+                        for metric_spec in calculation.metric_specs
+                    ),
+                )
+                for calculation in calculations
+            ),
+        )
+
+    def _build_metric_by_entity_node(
+        self,
+        metric_spec: GroupByMetricSpec,
+        optimizations: FrozenSet[DataflowPlanOptimization],
+        output_group_by_metric_instances: bool = False,
+    ) -> DataflowPlanNode:
+        """Return a node for a separate query of the metric by the entity, without the filters and dates of this query."""
+        return self._build_query_output_node(
+            query_spec=self._source_node_builder.build_source_node_inputs_for_group_by_metric(metric_spec),
+            option_set=DataflowPlanOptionSet(
+                optimizations=optimizations,
+                output_group_by_metric_instances=output_group_by_metric_instances,
+            ),
+        )
 
     def _find_source_node_recipe_with_full_names(
         self, find_source_node_recipe_input: FindSourceNodeRecipeInput
@@ -1546,12 +1575,10 @@ class DataflowPlanBuilder:
             )
         )
         for group_by_metric_spec in linkable_specs_to_satisfy.group_by_metric_specs:
-            query_output_node = self._build_query_output_node(
-                query_spec=self._source_node_builder.build_source_node_inputs_for_group_by_metric(group_by_metric_spec),
-                option_set=DataflowPlanOptionSet(
-                    optimizations=find_source_node_recipe_input.optimizations,
-                    output_group_by_metric_instances=True,
-                ),
+            query_output_node = self._build_metric_by_entity_node(
+                group_by_metric_spec,
+                optimizations=find_source_node_recipe_input.optimizations,
+                output_group_by_metric_instances=True,
             )
             logger.debug(
                 LazyFormat(
@@ -2700,7 +2727,7 @@ class DataflowPlanBuilder:
                     source_node=unaggregated_simple_metric_input_node,
                     join_targets=join_targets,
                     linkable_specs=self._dimension_calculator.replace_with_inputs(
-                        balance_specs, dimension_calculations
+                        balance_specs, tuple(recipe.calculation for recipe in dimension_calculations)
                     ),
                 )
 
@@ -2925,7 +2952,7 @@ class DataflowPlanBuilder:
         self,
         node: DataflowPlanNode,
         join_targets: Sequence[JoinDescription],
-        dimension_calculations: Sequence[DimensionCalculation],
+        dimension_calculations: Sequence[DimensionCalculationRecipe],
     ) -> DataflowPlanNode:
         if join_targets:
             node = JoinOnEntitiesNode.create(left_node=node, join_targets=join_targets)
@@ -2947,7 +2974,7 @@ class DataflowPlanBuilder:
         distinct: bool = False,
         each_group_bys: Sequence[EachGroupBy] = (),
         aggregated_dimension_joins: Sequence[AggregatedDimensionJoin] = (),
-        dimension_calculations: Sequence[DimensionCalculation] = (),
+        dimension_calculations: Sequence[DimensionCalculationRecipe] = (),
     ) -> DataflowPlanNode:
         """Adds standard pre-aggegation steps after building source node and before aggregation.
 

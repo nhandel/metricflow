@@ -17,7 +17,7 @@ from ehat_semantic_interfaces.type_enums import DimensionType
 
 
 class PydanticTopLevelDimension(HashableBaseModel, ModelWithMetadataParsing, ProtocolHint[TopLevelDimension]):
-    """A dimension of an entity that is calculated from other dimensions of the same entity. See `TopLevelDimension`."""
+    """A dimension of an entity that is calculated from other dimensions and metrics. See `TopLevelDimension`."""
 
     @override
     def _implements_protocol(self) -> TopLevelDimension:
@@ -26,7 +26,8 @@ class PydanticTopLevelDimension(HashableBaseModel, ModelWithMetadataParsing, Pro
     name: str
     entity: str
     type: DimensionType
-    dimensions: List[str]
+    dimensions: List[str] = []
+    metrics: List[str] = []
     expr: str
     description: Optional[str] = None
     label: Optional[str] = None

@@ -53,7 +53,7 @@ def find_expr_problem(expr: str, input_names: Sequence[str]) -> Optional[str]:
     know all functions and types of the warehouses. If warehouses can read it in different ways, each of them has to be fine.
     """
     if "{{" in expr or "{%" in expr:
-        return "It can't have a template. List the name in `dimensions`, and write only the name, e.g. `status`."
+        return "It can't have a template. List the name in `dimensions` or `metrics`, and write only the name, e.g. `status`."
     if "\\'" in expr:
         return "It can't have `\\'`, as warehouses read that in different ways. Write `''` for a quote in a text."
     try:
@@ -146,8 +146,8 @@ def _find_problem_with_rows(parsed_expr: exp.Expression) -> Optional[str]:
         is not None
     ):
         return (
-            "It can't have an aggregation, as it's calculated from the values of one entity. Use a metric. Or add a "
-            "measure to the semantic model with the rows, and a dimension with that `measure` and this `entity`."
+            "It can't have an aggregation, as it's calculated from the values of one entity. List a metric in `metrics`. Or "
+            "add a measure to the semantic model with the rows, and a dimension with that `measure` and this `entity`."
         )
     return None
 
@@ -219,5 +219,8 @@ def _find_problem_with_name(
         if node.name not in input_names and not (
             node.name.upper() in units and (_is_unit(node) or node.find_ancestor(exp.Column) is node.parent)
         ):
-            return f"`{node.sql()}` isn't one of its `dimensions`: {names}. If it's a dimension of the entity, add it there."
+            return (
+                f"`{node.sql()}` isn't one of its `dimensions` or `metrics`: {names}. If it's a dimension of the entity or a "
+                f"metric, add it there."
+            )
     return None

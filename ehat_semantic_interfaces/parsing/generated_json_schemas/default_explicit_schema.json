@@ -1084,6 +1084,12 @@
                 "label": {
                     "type": "string"
                 },
+                "metrics": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
                 "name": {
                     "pattern": "(?!.*__).*^[a-z][a-z0-9_]*[a-z0-9]$",
                     "type": "string"
@@ -1101,7 +1107,6 @@
                 "name",
                 "entity",
                 "type",
-                "dimensions",
                 "expr"
             ],
             "type": "object"

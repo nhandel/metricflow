@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
-from typing import Final, Iterable, Optional
+from typing import Final, Iterable, Optional, Sequence
 
 from ehat_semantics.errors.error_classes import EhatInternalError, UnknownMetricError
+from ehat_semantics.model.linkable_element_property import GroupByItemProperty
 from ehat_semantics.model.semantics.element_filter import GroupByItemSetFilter
 from ehat_semantics.model.semantics.linkable_element_set_base import BaseGroupByItemSet
 from ehat_semantics.model.semantics.linkable_spec_resolver import (
@@ -38,9 +39,12 @@ from ehat_semantics.semantic_graph.trie_resolver.group_by_metric_resolver import
     GroupByMetricTrieResolver,
 )
 from ehat_semantics.semantic_graph.trie_resolver.simple_resolver import SimpleTrieResolver
-from ehat_semantics.semantic_graph.trie_resolver.top_level_dimension_names import add_top_level_dimensions
+from ehat_semantics.semantic_graph.trie_resolver.top_level_dimension_names import (
+    add_dimensions_from_metrics,
+    add_top_level_dimensions,
+)
 from ehat_semantics.toolkit.cache.weighted_lru_result_cache import WeightedLruResultCache
-from ehat_semantics.toolkit.collections.ordered_set import FrozenOrderedSet, MutableOrderedSet
+from ehat_semantics.toolkit.collections.ordered_set import FrozenOrderedSet, MutableOrderedSet, OrderedSet
 from ehat_semantics.toolkit.dataclass_helpers import fast_frozen_dataclass
 from ehat_semantics.toolkit.ehat_graph.graph_labeling import EhatGraphLabel
 from ehat_semantics.toolkit.ehat_graph.path_finding.pathfinder import EhatPathfinder
@@ -146,12 +150,35 @@ class SemanticGraphGroupByItemSetResolver(GroupByItemSetResolver):
         tries_to_union.append(filtered_metric_time_trie)
         result_trie = MutableDunderNameTrie.union_merge_common(tries_to_union)
         result = GroupByItemSet.create_from_trie(
-            add_top_level_dimensions(result_trie, self._top_level_dimension_lookup)
+            self._add_top_level_dimensions(
+                result_trie,
+                self._simple_resolver_for_distinct_values,
+                tuple(FrozenOrderedSet((local_model_node,)) for local_model_node in self._local_model_nodes),
+                set_filter,
+            )
         )
 
         return self._result_cache_for_distinct_values.set_and_get(
             cache_key, result, weight=self._result_cache_weight(result)
         )
+
+    def _add_top_level_dimensions(
+        self,
+        trie: DunderNameTrie,
+        resolver: SimpleTrieResolver,
+        source_node_sets: Sequence[OrderedSet[SemanticGraphNode]],
+        set_filter: Optional[GroupByItemSetFilter],
+    ) -> DunderNameTrie:
+        """Return the trie with the top-level dimensions. Some of them only need a key, which the filter can leave out."""
+        lookup = self._top_level_dimension_lookup
+        new_trie = add_top_level_dimensions(trie, lookup)
+        if not lookup.has_dimensions_from_metrics:
+            return new_trie
+        key_filter = GroupByItemSetFilter.create(any_properties_allowlist=(GroupByItemProperty.ENTITY,))
+        key_trie = MutableDunderNameTrie.union_merge_common(
+            tuple(resolver.resolve_trie(source_nodes, key_filter).dunder_name_trie for source_nodes in source_node_sets)
+        )
+        return add_dimensions_from_metrics(new_trie, key_trie, lookup, set_filter)
 
     @override
     def get_common_set(
@@ -224,7 +251,8 @@ class SemanticGraphGroupByItemSetResolver(GroupByItemSetResolver):
         group_by_metric_trie = self._group_by_metric_resolver.resolve_trie(source_nodes, set_filter).dunder_name_trie
 
         result = GroupByItemSet.create_from_trie(
-            add_top_level_dimensions(simple_trie, self._top_level_dimension_lookup), group_by_metric_trie
+            self._add_top_level_dimensions(simple_trie, self._simple_resolver, (source_nodes,), set_filter),
+            group_by_metric_trie,
         )
         return self._result_cache_for_common_set.set_and_get(
             cache_key, result, weight=self._result_cache_weight(result)

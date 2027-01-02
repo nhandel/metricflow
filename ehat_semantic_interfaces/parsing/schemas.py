@@ -576,13 +576,14 @@ top_level_dimension_schema = {
         "entity": {"type": "string"},
         "type": {"enum": dimension_type_values},
         "dimensions": {"type": "array", "items": {"type": "string"}},
+        "metrics": {"type": "array", "items": {"type": "string"}},
         "expr": {"type": "string"},
         "description": {"type": "string"},
         "label": {"type": "string"},
         "config": {"$ref": "dimension_config_schema"},
     },
     "additionalProperties": False,
-    "required": ["name", "entity", "type", "dimensions", "expr"],
+    "required": ["name", "entity", "type", "expr"],
 }
 
 semantic_model_config_schema = {
