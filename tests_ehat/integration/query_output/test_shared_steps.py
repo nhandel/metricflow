@@ -20,6 +20,7 @@ from ehat_semantics.sql.sql_exprs import (
 from ehat_semantics.sql.sql_join_type import SqlJoinType
 from ehat_semantics.sql.sql_table import SqlTable
 
+from ehat import EhatCompiler
 from ehat.engine.ehat_engine import EhatQueryRequest
 from ehat.protocols.sql_client import SqlEngine
 from ehat.sql.optimizer.optimization_levels import SqlGenerationOptionSet, SqlOptimizationLevel
@@ -28,6 +29,8 @@ from ehat.sql.sql_cte_node import SqlCteNode
 from ehat.sql.sql_plan import SqlPlan, SqlPlanNode, SqlSelectColumn
 from ehat.sql.sql_select_node import SqlJoinDescription, SqlSelectStatementNode
 from ehat.sql.sql_table_node import SqlTableNode
+from ehat_semantic_interfaces.parsing.dir_to_model import parse_yaml_files_to_validation_ready_semantic_manifest
+from ehat_semantic_interfaces.parsing.objects import YamlConfigFile
 from tests_ehat.integration.conftest import IntegrationTestHelpers
 
 logger = logging.getLogger(__name__)
@@ -231,6 +234,61 @@ def test_distinct_count_is_not_added(it_helpers: IntegrationTestHelpers) -> None
         columns = (*(_column("step_0", name) for name in first), _column("step_1", "total"))
         sql, _ = _optimize_and_query(it_helpers, steps, *columns)
         _check_step_count(sql, step_count)
+
+
+_MEDIAN_YAML = """
+project_configuration:
+  time_spines:
+    - node_relation: {schema_name: shop, alias: days}
+      primary_column: {name: ds, time_granularity: day}
+---
+semantic_model:
+  name: orders
+  node_relation: {schema_name: shop, alias: orders}
+  defaults: {agg_time_dimension: ordered_at}
+  entities: [{name: order, type: primary, expr: order_id}]
+  dimensions: [{name: ordered_at, type: time, type_params: {time_granularity: day}}]
+---
+semantic_model:
+  name: taxes
+  node_relation: {schema_name: shop, alias: orders}
+  defaults: {agg_time_dimension: ordered_at}
+  entities: [{name: taxed_order, type: primary, expr: order_id}]
+  dimensions: [{name: ordered_at, type: time, type_params: {time_granularity: day}}]
+---
+metric:
+  name: amount
+  type: simple
+  type_params: {expr: amount, metric_aggregation_params: {semantic_model: orders, agg: median}}
+---
+metric:
+  name: filled_tax
+  type: simple
+  type_params:
+    expr: tax
+    join_to_timespine: true
+    fill_nulls_with: 0
+    metric_aggregation_params: {semantic_model: orders, agg: median}
+---
+metric:
+  name: tax
+  type: simple
+  type_params: {expr: tax, metric_aggregation_params: {semantic_model: taxes, agg: median}}
+"""
+
+
+@pytest.mark.duckdb_only
+@pytest.mark.parametrize("other_metric", ("filled_tax", "tax"))
+@pytest.mark.parametrize("engine", (SqlEngine.DUCKDB, SqlEngine.POSTGRES, SqlEngine.REDSHIFT))
+def test_medians_of_different_values(engine: SqlEngine, other_metric: str) -> None:
+    """Only Redshift can't have both in a SELECT, so the other engines still read the table once."""
+    manifest = parse_yaml_files_to_validation_ready_semantic_manifest(
+        [YamlConfigFile(filepath="shop.yaml", contents=_MEDIAN_YAML)], apply_transformations=False
+    ).semantic_manifest
+    sql = EhatCompiler(manifest, engine).compile(("amount", other_metric), ("metric_time__day",)).sql
+    assert sql.count("PERCENTILE_CONT(") == 2
+    if sql.count("shop.orders") != (2 if engine is SqlEngine.REDSHIFT else 1):
+        pytest.fail(f"Got another number of reads in:\n{sql}")
 
 
 def test_same_name_for_different_values(it_helpers: IntegrationTestHelpers) -> None:

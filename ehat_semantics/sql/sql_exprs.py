@@ -96,6 +96,16 @@ class SqlExpressionNode(DagNode["SqlExpressionNode"], Visitable, ABC):
         return None
 
     @property
+    def as_percentile_expression(self) -> Optional[SqlPercentileExpression]:
+        """If this is the aggregation for a percentile, return self."""
+        return None
+
+    @property
+    def as_cast_to_double_expression(self) -> Optional[SqlCastToDoubleExpression]:
+        """If this is a cast to a floating-point number, return self."""
+        return None
+
+    @property
     def as_ratio_computation_expression(self) -> Optional[SqlRatioComputationExpression]:
         """If this is the division for a ratio metric, return self."""
         return None
@@ -270,6 +280,10 @@ class SqlExpressionNodeVisitor(Generic[VisitorOutputT], ABC):
 
     @abstractmethod
     def visit_cast_to_timestamp_expr(self, node: SqlCastToTimestampExpression) -> VisitorOutputT:  # noqa: D102
+        pass
+
+    @abstractmethod
+    def visit_cast_to_double_expr(self, node: SqlCastToDoubleExpression) -> VisitorOutputT:  # noqa: D102
         pass
 
     @abstractmethod
@@ -888,6 +902,12 @@ class SqlFunction(Enum):
                 f"Unhandled aggregation type {aggregation_type} - this should have been transformed to SUM "
                 "during model parsing."
             )
+        elif aggregation_type is AggregationType.MIN_BY or aggregation_type is AggregationType.MAX_BY:
+            raise RuntimeError(f"{aggregation_type} needs a window function to choose the row.")
+        elif aggregation_type is AggregationType.ANY:
+            raise RuntimeError(
+                f"Metrics can't have {aggregation_type}, which should have been an error in the validation."
+            )
         else:
             assert_values_exhausted(aggregation_type)
 
@@ -901,6 +921,9 @@ NonPercentileAggregationType = Literal[
     AggregationType.AVERAGE,
     AggregationType.MEDIAN,
     AggregationType.COUNT,
+    AggregationType.ANY,
+    AggregationType.MIN_BY,
+    AggregationType.MAX_BY,
 ]
 
 
@@ -1096,6 +1119,10 @@ class SqlPercentileExpression(SqlFunctionExpression):
         return visitor.visit_percentile_expr(self)
 
     @property
+    def as_percentile_expression(self) -> Optional[SqlPercentileExpression]:  # noqa: D102
+        return self
+
+    @property
     def description(self) -> str:  # noqa: D102
         return f"{self.percentile_args.function_type.value} Percentile({self.percentile_args.percentile}) Expression"
 
@@ -1149,6 +1176,8 @@ class SqlWindowFunction(Enum):
     MAX = "MAX"
     SUM = "SUM"
     ROW_NUMBER = "ROW_NUMBER"
+    PERCENTILE_CONT = "PERCENTILE_CONT"
+    PERCENTILE_DISC = "PERCENTILE_DISC"
     LEAD = "LEAD"
 
     @property
@@ -1166,6 +1195,8 @@ class SqlWindowFunction(Enum):
             or self is SqlWindowFunction.MIN
             or self is SqlWindowFunction.MAX
             or self is SqlWindowFunction.SUM
+            or self is SqlWindowFunction.PERCENTILE_CONT
+            or self is SqlWindowFunction.PERCENTILE_DISC
         ):
             return False
         else:
@@ -1183,7 +1214,12 @@ class SqlWindowFunction(Enum):
             or self is SqlWindowFunction.SUM
         ):
             return True
-        if self is SqlWindowFunction.ROW_NUMBER or self is SqlWindowFunction.LEAD:
+        if (
+            self is SqlWindowFunction.ROW_NUMBER
+            or self is SqlWindowFunction.LEAD
+            or self is SqlWindowFunction.PERCENTILE_CONT
+            or self is SqlWindowFunction.PERCENTILE_DISC
+        ):
             return False
         else:
             assert_values_exhausted(self)
@@ -1217,6 +1253,30 @@ class SqlWindowOrderByArgument:
     expr: SqlExpressionNode
     descending: Optional[bool] = None
     nulls_last: Optional[bool] = None
+
+    @staticmethod
+    def create_for_one_row(
+        aggregation_type: AggregationType, order_expr: SqlExpressionNode, key_expr: SqlExpressionNode
+    ) -> Tuple[SqlWindowOrderByArgument, ...]:
+        """Order the rows so that the one for `min_by` or `max_by` is the first.
+
+        Rows without an `order_by` come last. If several have the same one, the lowest or highest key decides.
+        """
+        assert aggregation_type.uses_one_row
+        descending = aggregation_type is AggregationType.MAX_BY
+        return (
+            # BigQuery doesn't document `NULLS LAST` for window functions, and the default differs between engines.
+            SqlWindowOrderByArgument(
+                SqlCaseExpression.create(
+                    {SqlIsNullExpression.create(order_expr): SqlIntegerExpression.create(1)},
+                    else_expr=SqlIntegerExpression.create(0),
+                ),
+                # The default direction is a setting in DuckDB.
+                descending=False,
+            ),
+            SqlWindowOrderByArgument(order_expr, descending=descending),
+            SqlWindowOrderByArgument(key_expr, descending=descending),
+        )
 
     @property
     def suffix(self) -> str:
@@ -1670,6 +1730,57 @@ class SqlCastToTimestampExpression(SqlExpressionNode):
 
     def matches(self, other: SqlExpressionNode) -> bool:  # noqa: D102
         if not isinstance(other, SqlCastToTimestampExpression):
+            return False
+        return self._parents_match(other)
+
+
+@dataclass(frozen=True, eq=False)
+class SqlCastToDoubleExpression(SqlExpressionNode):
+    """Cast to a floating-point number like CAST(amount AS DOUBLE)."""
+
+    arg: SqlExpressionNode
+
+    @staticmethod
+    def create(arg: SqlExpressionNode) -> SqlCastToDoubleExpression:  # noqa: D102
+        return SqlCastToDoubleExpression(
+            parent_nodes=(arg,),
+            arg=arg,
+        )
+
+    @classmethod
+    def id_prefix(cls) -> IdPrefix:  # noqa: D102
+        return StaticIdPrefix.SQL_EXPR_CAST_TO_DOUBLE_PREFIX
+
+    @property
+    def requires_parenthesis(self) -> bool:  # noqa: D102
+        return False
+
+    def accept(self, visitor: SqlExpressionNodeVisitor[VisitorOutputT]) -> VisitorOutputT:  # noqa: D102
+        return visitor.visit_cast_to_double_expr(self)
+
+    @property
+    def as_cast_to_double_expression(self) -> Optional[SqlCastToDoubleExpression]:  # noqa: D102
+        return self
+
+    @property
+    def description(self) -> str:  # noqa: D102
+        return "Cast to Double"
+
+    def rewrite(  # noqa: D102
+        self,
+        column_replacements: Optional[SqlColumnReplacements] = None,
+        should_render_table_alias: Optional[bool] = None,
+    ) -> SqlExpressionNode:
+        return SqlCastToDoubleExpression.create(arg=self.arg.rewrite(column_replacements, should_render_table_alias))
+
+    @property
+    def lineage(self) -> SqlExpressionTreeLineage:  # noqa: D102
+        return SqlExpressionTreeLineage.merge_iterable(
+            tuple(x.lineage for x in self.parent_nodes) + (SqlExpressionTreeLineage(other_exprs=(self,)),)
+        )
+
+    def matches(self, other: SqlExpressionNode) -> bool:  # noqa: D102
+        if not isinstance(other, SqlCastToDoubleExpression):
             return False
         return self._parents_match(other)
 

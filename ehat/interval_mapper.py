@@ -21,7 +21,9 @@ from ehat.compiler_models import AffectedBucketsResult, ChangedDates, DateRange
 from ehat.dataflow.dataflow_plan import DataflowPlan, DataflowPlanNode
 from ehat.dataflow.dataflow_plan_visitor import DataflowPlanNodeVisitorWithDefaultHandler
 from ehat.dataflow.nodes.aggregate_simple_metric_inputs import AggregateSimpleMetricInputsNode
+from ehat.dataflow.nodes.calculate_dimension import CalculateDimensionNode
 from ehat.dataflow.nodes.compute_metrics import ComputeMetricsNode
+from ehat.dataflow.nodes.join_aggregated_dimensions import JoinAggregatedDimensionsNode
 from ehat.dataflow.nodes.join_conversion_events import JoinConversionEventsNode
 from ehat.dataflow.nodes.join_over_time import JoinOverTimeRangeNode
 from ehat.dataflow.nodes.join_to_base import JoinOnEntitiesNode
@@ -181,9 +183,9 @@ class AffectedBucketMapper:
     ) -> Mapping[str, Set[str]]:
         """Map the names of each fact table to the columns whose dates the metrics are aggregated by.
 
-        A table that's also joined as a dimension, or read for an `EXISTS` or `EACH`, is left out. Its rows can affect any
-        date of the output. e.g. a tag that's added today to an order from January changes the revenue of gift orders in
-        January.
+        A table that's also joined as a dimension, or read to calculate one from many rows or from a metric, or read for an
+        `EXISTS` or `EACH`, is left out. Its rows can affect any date of the output. e.g. a tag that's added today to an order
+        from January changes the revenue of gift orders in January.
         """
         joined_names = {
             name for node in _iter_nodes(self._sink_node) for name in node.accept(_JoinedModelNameVisitor())
@@ -207,12 +209,17 @@ class AffectedBucketMapper:
 
 
 def _iter_nodes(sink_node: DataflowPlanNode) -> Iterator[DataflowPlanNode]:
+    """Return the nodes of the query, without the separate queries for the metrics of top-level dimensions.
+
+    Any change to a table of those requires a full rebuild, so it doesn't matter how they use it.
+    """
+    visitor = _ParentNodeVisitor()
     seen = {sink_node}
     stack = [sink_node]
     while stack:
         node = stack.pop()
         yield node
-        for parent_node in node.parent_nodes:
+        for parent_node in node.accept(visitor):
             if parent_node not in seen:
                 seen.add(parent_node)
                 stack.append(parent_node)
@@ -228,6 +235,18 @@ def _relation_names(model: SemanticModel) -> Set[str]:
         f"{relation.database}.{relation.schema_name}.{relation.alias}",
     )
     return {name.lower() for name in names}
+
+
+class _ParentNodeVisitor(DataflowPlanNodeVisitorWithDefaultHandler[Sequence[DataflowPlanNode]]):
+    """Returns the parents of a node, without the metrics that a top-level dimension is calculated from."""
+
+    @override
+    def _default_handler(self, node: DataflowPlanNode) -> Sequence[DataflowPlanNode]:
+        return node.parent_nodes
+
+    @override
+    def visit_calculate_dimension_node(self, node: CalculateDimensionNode) -> Sequence[DataflowPlanNode]:
+        return (node.parent_node,)
 
 
 class _AggregatedNodeVisitor(DataflowPlanNodeVisitorWithDefaultHandler[Sequence[DataflowPlanNode]]):
@@ -269,6 +288,10 @@ class _ModelNameCollector(DataflowPlanNodeVisitorWithDefaultHandler[frozenset[st
     def visit_join_on_entities_node(self, node: JoinOnEntitiesNode) -> frozenset[str]:
         return self._collect(node, node.parent_nodes if self._include_joined else (node.left_node,))
 
+    @override
+    def visit_calculate_dimension_node(self, node: CalculateDimensionNode) -> frozenset[str]:
+        return self._collect(node, node.parent_nodes if self._include_joined else (node.parent_node,))
+
 
 class _JoinedModelNameVisitor(DataflowPlanNodeVisitorWithDefaultHandler[frozenset[str]]):
     """Returns the names of the models that a join adds dimensions from."""
@@ -281,6 +304,18 @@ class _JoinedModelNameVisitor(DataflowPlanNodeVisitorWithDefaultHandler[frozense
     def visit_join_on_entities_node(self, node: JoinOnEntitiesNode) -> frozenset[str]:
         collector = _ModelNameCollector(include_joined=True)
         return frozenset(name for target in node.join_targets for name in target.join_node.accept(collector))
+
+    @override
+    def visit_join_aggregated_dimensions_node(self, node: JoinAggregatedDimensionsNode) -> frozenset[str]:
+        return frozenset(reference.semantic_model_name for reference in node.read_models)
+
+    @override
+    def visit_calculate_dimension_node(self, node: CalculateDimensionNode) -> frozenset[str]:
+        return frozenset(
+            reference.semantic_model_name
+            for metric_node in node.metric_nodes
+            for reference in metric_node.as_plan().source_semantic_models
+        )
 
 
 class _FullRebuildReasonVisitor(DataflowPlanNodeVisitorWithDefaultHandler[Optional[str]]):

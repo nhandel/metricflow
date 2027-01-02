@@ -7,6 +7,7 @@ from ehat_semantic_interfaces.protocols.metric import Metric
 from ehat_semantic_interfaces.protocols.project_configuration import ProjectConfiguration
 from ehat_semantic_interfaces.protocols.saved_query import SavedQuery
 from ehat_semantic_interfaces.protocols.semantic_model import SemanticModel
+from ehat_semantic_interfaces.protocols.top_level_dimension import TopLevelDimension
 
 
 class SemanticManifest(Protocol):
@@ -29,6 +30,11 @@ class SemanticManifest(Protocol):
 
     @property
     def saved_queries(self) -> Sequence[SavedQuery]:  # noqa: D102
+        pass
+
+    @property
+    def dimensions(self) -> Sequence[TopLevelDimension]:
+        """The dimensions that are calculated from other dimensions. Those of a table are in its semantic model."""
         pass
 
 

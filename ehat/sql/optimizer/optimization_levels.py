@@ -95,7 +95,12 @@ class SqlGenerationOptionSet:
                 name_optimizer,
                 *(
                     # A step that has more columns than before can need other aliases and names.
-                    (SqlSharedStepOptimizer(next_optimizers=(alias_simplifier, name_optimizer)),)
+                    (
+                        SqlSharedStepOptimizer(
+                            next_optimizers=(alias_simplifier, name_optimizer),
+                            can_mix_percentile_values=engine_features.can_mix_percentile_values,
+                        ),
+                    )
                     if engine_features.has_tested_optimizers
                     else ()
                 ),

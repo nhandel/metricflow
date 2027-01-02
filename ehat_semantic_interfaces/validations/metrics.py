@@ -737,7 +737,7 @@ class ConversionMetricRule(SemanticManifestValidationRule[SemanticManifestT], Ge
 
         def _elements_in_model(references: List[str], semantic_model: SemanticModel) -> None:
             linkable_elements = [entity.reference.element_name for entity in semantic_model.entities] + [
-                dimension.name for dimension in semantic_model.dimensions
+                dimension.name for dimension in semantic_model.dimensions if dimension.measure is None
             ]
             for reference in references:
                 if reference not in linkable_elements:
@@ -1331,7 +1331,11 @@ class SimpleMetricExprRule(SemanticManifestValidationRule[SemanticManifestT], Ge
                 )
                 continue
             metric_expr = metric.type_params.expr
-            if metric_expr is not None and metric_expr not in (referenced_measure.expr, referenced_measure.name):
+            valid_exprs = [referenced_measure.expr, referenced_measure.name]
+            if referenced_measure.agg is AggregationType.COUNT:
+                # The metric was converted to a sum, but not the measure if a dimension uses it.
+                valid_exprs.append(ConvertCountMetricToSumRule.transform_expression(referenced_measure.expr or "1"))
+            if metric_expr is not None and metric_expr not in valid_exprs:
                 issues.append(
                     ValidationWarning(
                         context=MetricContext(

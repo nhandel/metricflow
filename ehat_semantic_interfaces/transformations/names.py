@@ -49,6 +49,10 @@ class LowerCaseNamesRule(ProtocolHint[SemanticManifestTransformRule[PydanticSema
         if semantic_model.dimensions:
             for dimension in semantic_model.dimensions:
                 dimension.name = dimension.name.lower()
+                if dimension.measure is not None:
+                    dimension.measure = dimension.measure.lower()
+                if dimension.entity is not None:
+                    dimension.entity = dimension.entity.lower()
         if semantic_model.defaults and semantic_model.defaults.agg_time_dimension:
             semantic_model.defaults.agg_time_dimension = semantic_model.defaults.agg_time_dimension.lower()
 
@@ -59,6 +63,11 @@ class LowerCaseNamesRule(ProtocolHint[SemanticManifestTransformRule[PydanticSema
             metric.default_paths = {
                 name.lower(): entity_name.lower() for name, entity_name in metric.default_paths.items()
             }
+        for dimension in model.dimensions:
+            dimension.name = dimension.name.lower()
+            dimension.entity = dimension.entity.lower()
+            dimension.dimensions = [name.lower() for name in dimension.dimensions]
+            dimension.metrics = [name.lower() for name in dimension.metrics]
         if model.semantic_models:
             for semantic_model in model.semantic_models:
                 semantic_model.name = semantic_model.name.lower()

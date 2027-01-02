@@ -22,6 +22,7 @@ from ehat.dataflow.optimizer.source_scan.source_scan_optimizer import SourceScan
 from ehat.plan_conversion.to_sql_plan.dataflow_to_subquery import DataflowNodeToSqlSubqueryVisitor
 from ehat.protocols.sql_engine_features import SqlEngineFeatures
 from ehat_semantic_interfaces.enum_extension import assert_values_exhausted
+from ehat_semantic_interfaces.type_enums import AggregationType
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +67,7 @@ class DataflowPlanOptimizerFactory:
         node_data_set_resolver: DataflowNodeToSqlSubqueryVisitor,
         semantic_manifest_lookup: SemanticManifestLookup,
         column_association_resolver: ColumnAssociationResolver,
+        engine_features: SqlEngineFeatures = SqlEngineFeatures(),
     ) -> None:
         """Initializer.
 
@@ -74,6 +76,24 @@ class DataflowPlanOptimizerFactory:
         self._node_data_set_resolver = node_data_set_resolver
         self._semantic_manifest_lookup = semantic_manifest_lookup
         self._column_association_resolver = column_association_resolver
+        self._engine_features = engine_features
+
+    def _get_metric_names_to_keep_apart(self) -> Set[str]:
+        """Return the simple metrics with an exact percentile, if the engine can't mix those of different values.
+
+        This includes metrics for the same value. `SqlSharedStepOptimizer` puts those back together, as it can see in the SQL
+        whether they have the same ORDER BY.
+        """
+        if self._engine_features.can_mix_percentile_values:
+            return frozenset()
+        return {
+            name
+            for name, metric_input in (
+                self._semantic_manifest_lookup.manifest_object_lookup.simple_metric_name_to_input.items()
+            )
+            if metric_input.agg is AggregationType.PERCENTILE
+            and not (metric_input.agg_params and metric_input.agg_params.use_approximate_percentile)
+        }
 
     def get_optimizers(self, optimizations: Set[DataflowPlanOptimization]) -> Sequence[DataflowPlanOptimizer]:
         """Initializes and returns a sequence of optimizers matching the input optimization requests."""
@@ -83,7 +103,7 @@ class DataflowPlanOptimizerFactory:
                 # This optimization is handled through a separate step in plan generation.
                 pass
             elif optimization is DataflowPlanOptimization.SOURCE_SCAN:
-                optimizers.append(SourceScanOptimizer())
+                optimizers.append(SourceScanOptimizer(self._get_metric_names_to_keep_apart()))
             elif optimization is DataflowPlanOptimization.CUMULATIVE_PRE_AGGREGATION:
                 optimizers.append(
                     CumulativePreAggregationOptimizer(

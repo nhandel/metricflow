@@ -40,6 +40,35 @@
     cause: v2_refuses
     about: "v2 wants every dimension in the metric's window in the query's grouping."
 
+- name: filled_days_with_place_or_day
+  about: "The Mission's notice moves to February 1, and the Castro's to February 3. No notice is from the Marina, so only the day in the filter is left. BigQuery can't run an EXISTS for a filter like this."
+  metrics: [eviction_notices_2_days_earlier]
+  group_by: [metric_time__day]
+  where: ["{{ Dimension('geo__neighborhood__neighborhood_name') }} = 'Marina' OR {{ TimeDimension('metric_time', 'day') }} = '2026-02-03'"]
+  time_range: [2026-02-01, 2026-02-04]
+  columns: [metric_time__day, eviction_notices_2_days_earlier]
+  rows:
+    - [2026-02-03, 1]
+
+- name: filled_days_with_known_place_or_day
+  about: "The Mission has a notice, so each day is left, with 0 if it has none."
+  metrics: [eviction_notices_2_days_earlier]
+  group_by: [metric_time__day]
+  where: ["{{ Dimension('geo__neighborhood__neighborhood_name') }} = 'Mission' OR {{ TimeDimension('metric_time', 'day') }} = '2026-02-03'"]
+  time_range: [2026-02-01, 2026-02-04]
+  columns: [metric_time__day, eviction_notices_2_days_earlier]
+  rows:
+    - [2026-02-01, 1]
+    - [2026-02-02, 0]
+    - [2026-02-03, 1]
+    - [2026-02-04, 0]
+  metricflow_v2:
+    cause: converter
+    about: "The converter drops `join_to_timespine`, so days without a notice two days earlier are missing."
+    rows:
+      - [2026-02-01, 1]
+      - [2026-02-03, 1]
+
 - name: previous_year
   about: "January has 130 passengers, and 100 a year earlier. The year before February has none. The one before November has 80, but November itself has none."
   metrics: [sfo_passengers, sfo_passengers_yoy_change]

@@ -15,5 +15,10 @@ LEFT OUTER JOIN (
   GROUP BY guest_id
 ) booking_value_by_guest
   ON fct_bookings.guest_id = booking_value_by_guest.guest
-WHERE COALESCE(booking_value_by_guest.guest__booking_value, CASE WHEN fct_bookings.guest_id IS NULL THEN NULL ELSE 0 END) > 1.00
+WHERE COALESCE(booking_value_by_guest.guest__booking_value, CASE
+  WHEN fct_bookings.guest_id IS NULL
+    THEN NULL
+  WHEN booking_value_by_guest.guest IS NULL
+    THEN 0
+END) > 1.00
 SETTINGS join_use_nulls = 1

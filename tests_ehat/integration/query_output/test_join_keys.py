@@ -146,6 +146,13 @@ def test_join_is_changed(it_helpers: IntegrationTestHelpers, case: str, is_merge
         not is_merged and "USING" in sql
     ):
         pytest.fail(f"Expected {is_merged=} in:\n{sql}")
+    if it_helpers.sql_client.sql_engine_type.features.use_column_alias_in_group_by and case in (
+        "key_in_calculation",
+        "other_column_has_key_name",
+    ):
+        # `GROUP BY listing_id` is the column in the SELECT here, so neither query is valid. ehat doesn't write such queries
+        # for these engines, see `test_formula_with_group.py`.
+        return
     expected, actual = (sorted(it_helpers.sql_client.query(x).rows, key=str) for x in (render(SqlPlan(node)).sql, sql))
     if not expected or actual != expected:
         pytest.fail(f"Expected {expected}, got {actual} from:\n{sql}")

@@ -17,6 +17,7 @@ from ehat_semantic_interfaces.protocols.dimension import (
 )
 from ehat_semantic_interfaces.protocols.entity import Entity as SemanticManifestEntity
 from ehat_semantic_interfaces.protocols.export import Export
+from ehat_semantic_interfaces.protocols.measure import Measure
 from ehat_semantic_interfaces.protocols.metadata import Metadata
 from ehat_semantic_interfaces.protocols.metric import Metric as SemanticManifestMetric
 from ehat_semantic_interfaces.protocols.metric import (
@@ -30,6 +31,7 @@ from ehat_semantic_interfaces.protocols.saved_query import (
 from ehat_semantic_interfaces.protocols.saved_query import (
     SavedQueryQueryParams,
 )
+from ehat_semantic_interfaces.protocols.top_level_dimension import TopLevelDimension
 from ehat_semantic_interfaces.protocols.where_filter import WhereFilterIntersection
 from ehat_semantic_interfaces.references import EntityReference, SemanticModelReference
 from ehat_semantic_interfaces.type_enums.entity_type import EntityType
@@ -101,6 +103,8 @@ class Dimension(SearchableElement):
     config: Optional[SemanticLayerElementConfig] = None
     is_partition: bool = False
     expr: Optional[str] = None
+    # If set, the value is calculated from many rows with this measure of the semantic model, and `expr` is `None`.
+    measure: Optional[Measure] = None
     label: Optional[str] = None
     # Whether a row can be in many of the groups, so that they don't add up to the total. This is for group-bys such as
     # `EACH(order__tags.tag_name)`, which have this text as the name.
@@ -110,6 +114,7 @@ class Dimension(SearchableElement):
     def from_pydantic(
         cls,
         pydantic_dimension: SemanticManifestDimension,
+        measure: Optional[Measure],
         entity_links: Tuple[EntityReference, ...],
         semantic_model_reference: SemanticModelReference,
     ) -> Dimension:
@@ -131,9 +136,29 @@ class Dimension(SearchableElement):
             config=pydantic_dimension.config,
             is_partition=pydantic_dimension.is_partition,
             expr=pydantic_dimension.expr,
+            measure=measure,
             label=pydantic_dimension.label,
             entity_links=entity_links,
             semantic_model_reference=semantic_model_reference,
+        )
+
+    @classmethod
+    def from_top_level_dimension(
+        cls, dimension: TopLevelDimension, entity_links: Tuple[EntityReference, ...]
+    ) -> Dimension:
+        """Build from a dimension that is calculated from other dimensions, so it has no semantic model."""
+        return cls(
+            name=dimension.name,
+            dunder_name=DimensionSpec(element_name=dimension.name, entity_links=entity_links).dunder_name,
+            description=dimension.description,
+            type=dimension.type,
+            entity_links=entity_links,
+            type_params=None,
+            metadata=dimension.metadata,
+            semantic_model_reference=None,
+            config=dimension.config,
+            expr=dimension.expr,
+            label=dimension.label,
         )
 
     @property

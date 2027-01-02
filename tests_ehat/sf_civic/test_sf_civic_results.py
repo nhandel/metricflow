@@ -27,7 +27,7 @@ def test_result(
 ) -> None:
     """Ehat returns the right rows, whether or not the SQL is optimized, or refuses what the SQL engine can't do."""
     request = case.create_request(is_optimized)
-    if refused_metrics(sf_civic_manifest, sql_client.sql_engine_type) & frozenset(case.metrics or ()):
+    if refused_metrics(sql_client.sql_engine_type) & frozenset(case.metrics or ()):
         with pytest.raises(UnsupportedEngineFeatureError):
             sf_civic_engine.query(request)
         return

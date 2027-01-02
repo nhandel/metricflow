@@ -12,6 +12,7 @@ from ehat_semantic_interfaces.implementations.project_configuration import Pydan
 from ehat_semantic_interfaces.implementations.saved_query import PydanticSavedQuery
 from ehat_semantic_interfaces.implementations.semantic_manifest import PydanticSemanticManifest
 from ehat_semantic_interfaces.implementations.semantic_model import PydanticSemanticModel
+from ehat_semantic_interfaces.implementations.top_level_dimension import PydanticTopLevelDimension
 from ehat_semantic_interfaces.parsing.dir_to_model import (
     parse_directory_of_yaml_files_to_semantic_manifest,
 )
@@ -61,6 +62,10 @@ def ehat_load_manifest_from_json_file(
             for semantic_model_json in manifest_json["semantic_models"]
         ]
         metrics = [PydanticMetric.parse_obj(metric_json) for metric_json in manifest_json["metrics"]]
+        dimensions = [
+            PydanticTopLevelDimension.parse_obj(dimension_json)
+            for dimension_json in manifest_json.get("dimensions", ())
+        ]
         saved_queries = [
             PydanticSavedQuery.parse_obj(saved_query_json) for saved_query_json in manifest_json["saved_queries"]
         ]
@@ -71,6 +76,7 @@ def ehat_load_manifest_from_json_file(
         semantic_manifest = PydanticSemanticManifest(
             semantic_models=semantic_models,
             metrics=metrics,
+            dimensions=dimensions,
             saved_queries=saved_queries,
             project_configuration=project_configuration,
         )

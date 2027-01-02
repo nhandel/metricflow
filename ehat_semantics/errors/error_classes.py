@@ -65,6 +65,15 @@ class UnableToSatisfyQueryError(CustomerFacingSemanticException):  # noqa: D101
         return "\n".join(error_lines)
 
 
+class MissingMetricError(UnableToSatisfyQueryError):
+    """A query without a metric has dimensions with a `measure`, such as `order__is_gift`, that need one here."""
+
+    def __init__(self, error_name: str, dimension_name: Optional[str]) -> None:
+        """The dimension is the one that needs a metric, or None if it's only a problem together with others."""
+        super().__init__(error_name)
+        self.dimension_name = dimension_name
+
+
 class SemanticException(EhatException):  # noqa: D101
     pass
 

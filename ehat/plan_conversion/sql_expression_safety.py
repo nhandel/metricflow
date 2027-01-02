@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 # Pure deterministic core SQL operator AST keys permitted in filters rewritten into `CASE WHEN` and `WHERE ... OR ...`,
 # and in projected semantic-model expressions evaluated across merged branches. Excludes named functions/macros,
 # `mod`, `div`, and non-literal `CAST`/`TRY_CAST` so expressions cannot produce volatile values or fail on rows
-# previously filtered out by another branch. Key-based matching works across all `sqlglot>=20.0.0` releases.
+# previously filtered out by another branch.
 _SAFE_CONDITIONAL_SQL_AST_KEYS: FrozenSet[str] = frozenset(
     (
         "and",
@@ -89,10 +89,9 @@ _VALUE_PREDECESSOR_TOKEN_TYPES: FrozenSet[TokenType] = frozenset(
 
 
 # Allowlist of deterministic, side-effect-free `sqlglot` AST node keys permitted in filters that are
-# analyzed for pushdown or pre-aggregation, and in formulas of derived metrics. Matching by `node.key` (rather than version-specific
-# `sqlglot.exp` class attributes) guarantees compatibility across all `sqlglot>=20.0.0` releases
-# while conservatively rejecting volatile functions (`rand`, `uniform`, `randstr`, `uuid`, ...),
-# unknown dialect UDFs (`anonymous`), dynamic column selectors (`columns`), subqueries, and windows.
+# analyzed for pushdown or pre-aggregation, and in formulas of derived metrics. This conservatively rejects
+# volatile functions (`rand`, `uniform`, `randstr`, `uuid`, ...), unknown dialect UDFs (`anonymous`), dynamic
+# column selectors (`columns`), subqueries, and windows.
 _SAFE_PURE_FILTER_AST_KEYS: FrozenSet[str] = frozenset(
     (
         "and",
@@ -179,8 +178,6 @@ def extract_unqualified_column_names(where_sql: str) -> Optional[FrozenSet[str]]
 
     column_names: Set[str] = set()
     allowed_var_names: Set[str] = set()
-    # Use `find_all(sqlglot.exp.Expression)` (not `.walk()`, which yielded 3-tuples in sqlglot 20.x-22.x)
-    # and `Tokenizer().tokenize(...)` (not `sqlglot.tokenize`, added later) for full `sqlglot>=20.0.0` support.
     for ast_node in parsed.find_all(sqlglot.exp.Expression):
         if ast_node.key not in _SAFE_PURE_FILTER_AST_KEYS:
             return None

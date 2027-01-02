@@ -15,6 +15,7 @@ from ehat_semantics.sql.sql_exprs import (
     SqlPercentileFunctionType,
     SqlSubtractTimeIntervalExpression,
 )
+from ehat_semantics.toolkit.string_helpers import ehat_indent
 from typing_extensions import override
 
 from ehat.protocols.sql_client import SqlEngine
@@ -23,6 +24,7 @@ from ehat.sql.render.expr_renderer import (
     SqlExpressionRenderer,
     SqlExpressionRenderResult,
 )
+from ehat.sql.render.rendering_constants import SqlRenderingConstants
 from ehat.sql.render.sql_plan_renderer import DefaultSqlPlanRenderer
 from ehat.sql.sql_plan import SqlSelectColumn
 from ehat_semantic_interfaces.enum_extension import assert_values_exhausted
@@ -104,8 +106,8 @@ class BigQuerySqlExpressionRenderer(DefaultSqlExpressionRenderer):
             or node.percentile_args.function_type is SqlPercentileFunctionType.DISCRETE
         ):
             raise UnsupportedEngineFeatureError(
-                "Only approximate continous percentile aggregations are supported for BigQuery. Set "
-                + "use_approximate_percentile and disable use_discrete_percentile in all percentile simple-metrics."
+                "BigQuery can only aggregate approximate continuous percentiles. Exact percentiles need the window "
+                + "function. For an approximate percentile, disable use_discrete_percentile."
             )
         else:
             assert_values_exhausted(node.percentile_args.function_type)
@@ -219,3 +221,17 @@ class BigQuerySqlPlanRenderer(DefaultSqlPlanRenderer):
     @override
     def expr_renderer(self) -> SqlExpressionRenderer:
         return self.EXPR_RENDERER
+
+    @override
+    def _render_has_match(self, from_section: str, condition: str) -> str:
+        """Count the matches, because BigQuery only runs a correlated `EXISTS` if it can join on an equal column.
+
+        e.g. it refuses `EXISTS (SELECT 1 FROM shops WHERE shop = 'north' OR day = '2020-02-10')`, where `day` is a column of
+        the outer query. It also refuses `(SELECT COUNT(*) FROM shops WHERE ...) > 0`, which it changes to an `EXISTS`.
+        """
+        # The condition has its own lines, so that a comment at its end doesn't hide the parenthesis.
+        condition = ehat_indent(condition, indent_prefix=SqlRenderingConstants.INDENT)
+        inner = ehat_indent(
+            f"SELECT COUNTIF(\n{condition}\n)\n{from_section}", indent_prefix=SqlRenderingConstants.INDENT
+        )
+        return f"(\n{inner}\n) > 0"

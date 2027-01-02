@@ -177,6 +177,10 @@ class UniqueAndValidNameRule(SemanticManifestValidationRule[SemanticManifestT], 
             for name, _, context in element_info_tuples:
                 issues += UniqueAndValidNameRule.check_valid_name(name=name.element_name, context=context)
 
+        for top_level_dimension in semantic_manifest.dimensions:
+            custom_granularity_restricted_names_and_types[
+                top_level_dimension.name
+            ] = SemanticManifestNodeType.DIMENSION.value
         for metric in semantic_manifest.metrics:
             custom_granularity_restricted_names_and_types[metric.name] = SemanticManifestNodeType.METRIC.value
         for semantic_model in semantic_manifest.semantic_models:
@@ -315,6 +319,9 @@ class PrimaryEntityDimensionPairs(SemanticManifestValidationRule[SemanticManifes
             safe = True
 
         for dimension in semantic_model.dimensions:
+            # It has the name of another entity in queries, see `AggregatedDimensionRule`.
+            if dimension.measure is not None:
+                continue
             if safe or known_pairings[primary_entity].get(dimension.name) is None:
                 known_pairings[primary_entity][dimension.name] = semantic_model.name
             else:

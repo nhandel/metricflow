@@ -30,6 +30,9 @@ aggregation_type_values = [
     "COUNT",
     "PERCENTILE",
     "MEDIAN",
+    "ANY",
+    "MIN_BY",
+    "MAX_BY",
 ]
 aggregation_type_values += [x.lower() for x in aggregation_type_values]
 
@@ -285,6 +288,7 @@ aggregation_type_params_schema = {
         "percentile": {"type": "number"},
         "use_discrete_percentile": {"type": "boolean"},
         "use_approximate_percentile": {"type": "boolean"},
+        "order_by": {"type": "string"},
     },
     "additionalProperties": False,
 }
@@ -313,6 +317,7 @@ measure_schema = {
         },
         "expr": {"type": ["string", "integer", "boolean"]},
         "agg_params": {"$ref": "aggregation_type_params_schema"},
+        "where": {"type": "string"},
         "create_metric": {"type": "boolean"},
         "create_metric_display_name": {"type": "string"},
         "non_additive_dimension": {
@@ -348,6 +353,8 @@ dimension_schema = {
         "datatype": {"enum": data_type_values},
         "is_partition": {"type": "boolean"},
         "expr": {"type": ["string", "boolean"]},
+        "measure": {"type": "string"},
+        "entity": {"type": "string"},
         "type_params": {"$ref": "dimension_type_params_schema"},
         "label": {"type": "string"},
         "config": {"$ref": "dimension_config_schema"},
@@ -558,6 +565,27 @@ saved_query_schema = {
     "additionalProperties": False,
 }
 
+top_level_dimension_schema = {
+    "$id": "top_level_dimension_schema",
+    "type": "object",
+    "properties": {
+        "name": {
+            "type": "string",
+            "pattern": TRANSFORM_OBJECT_NAME_PATTERN,
+        },
+        "entity": {"type": "string"},
+        "type": {"enum": dimension_type_values},
+        "dimensions": {"type": "array", "items": {"type": "string"}},
+        "metrics": {"type": "array", "items": {"type": "string"}},
+        "expr": {"type": "string"},
+        "description": {"type": "string"},
+        "label": {"type": "string"},
+        "config": {"$ref": "dimension_config_schema"},
+    },
+    "additionalProperties": False,
+    "required": ["name", "entity", "type", "expr"],
+}
+
 semantic_model_config_schema = {
     "$id": "semantic_model_config_schema",
     "type": "object",
@@ -599,6 +627,7 @@ schema_store = {
     semantic_model_schema["$id"]: semantic_model_schema,
     project_configuration_schema["$id"]: project_configuration_schema,
     saved_query_schema["$id"]: saved_query_schema,
+    top_level_dimension_schema["$id"]: top_level_dimension_schema,
     # Sub-object schemas
     filter_schema["$id"]: filter_schema,
     metric_input_measure_schema["$id"]: metric_input_measure_schema,
@@ -637,3 +666,4 @@ semantic_model_validator = SchemaValidator(semantic_model_schema, registry=regis
 metric_validator = SchemaValidator(metric_schema, registry=registry)
 project_configuration_validator = SchemaValidator(project_configuration_schema, registry=registry)
 saved_query_validator = SchemaValidator(saved_query_schema, registry=registry)
+top_level_dimension_validator = SchemaValidator(top_level_dimension_schema, registry=registry)

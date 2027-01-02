@@ -43,7 +43,10 @@ class CategoricalDimensionSubgraphGenerator(SemanticSubgraphGenerator):
         attribute_nodes: list[AttributeNode] = []
 
         for dimension in lookup.semantic_model.dimensions:
-            if dimension.type is DimensionType.CATEGORICAL:
+            if dimension.measure is not None:
+                # It's not a value of the rows, see `AggregatedDimensionSubgraphGenerator`.
+                pass
+            elif dimension.type is DimensionType.CATEGORICAL:
                 attribute_nodes.append(CategoricalDimensionAttributeNode.get_instance(dimension.name))
             elif dimension.type is DimensionType.TIME:
                 pass

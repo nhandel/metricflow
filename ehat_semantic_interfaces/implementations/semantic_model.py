@@ -78,6 +78,12 @@ class PydanticSemanticModel(HashableBaseModel, ModelWithMetadataParsing, Protoco
         return [i.reference for i in self.measures]
 
     @property
+    def measures_without_dimension(self) -> List[PydanticMeasure]:
+        """The measures that no dimension uses. For others, the rules for loading don't change e.g. a `count` to a `sum`."""
+        measure_names = {dimension.measure for dimension in self.dimensions}
+        return [measure for measure in self.measures if measure.name not in measure_names]
+
+    @property
     def has_validity_dimensions(self) -> bool:  # noqa: D102
         return any([dim.validity_params is not None for dim in self.dimensions])
 

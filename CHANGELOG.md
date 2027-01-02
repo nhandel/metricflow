@@ -41,9 +41,20 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
 - Filters with `EXISTS(order__tags WHERE tag_name = 'gift')`, for models that have many rows for each row of the metric's
   model. Each order still counts once. `EhatEngine.list_collections()` lists what can be used, and `related_name` of a
   foreign entity sets the name. See the README
-- Categorical dimensions with `EXISTS(order__tags WHERE tag_name = 'gift')` in the `expr`, to group by it, such as gift orders
-  compared with the rest. The tags are only read for queries that use the dimension. A row without an order isn't a gift, as
-  in a filter. If the `expr` also uses something else, such as `ELSE status`, it's empty without an order
+- Dimensions with a `measure` and an `entity`, which have one value for each entity that is calculated from many rows, such as
+  whether an order has a gift tag, its latest status, or the first order of a customer. Define them in the model with the
+  rows, e.g. `measure: gift_tags, entity: order`. They work for everything with the key of an order. See the README
+- Measures with the `agg` `any`, `min_by` and `max_by` (with `order_by` in `agg_params`), and with a `where` that selects the
+  rows. Dimensions can use all of them, and metrics all except `any`. In a metric, `where` removes rows before anything else,
+  and `max_by` is the value in the last row of each group of the query, e.g. the last price of each month. A metric with its
+  own `agg` can use `min_by` and `max_by` too. See the README
+- A measure with `agg: count` and no `expr` counts the rows. A measure only needs a date if a metric uses it
+- A `percentile` of a measure that isn't a number, or one of 0 with another `agg`, is an error
+- A `dimension:` next to `metric:`, which is calculated from other dimensions of its entity, e.g. `order_kind` from whether an
+  order has a gift tag and its status. List them in `dimensions` and use their names in `expr`. SQL on the columns of a table
+  still goes in the model of that table. See the README
+- Such a `dimension:` can also list `metrics`, e.g. to group customers by their `revenue`. The value is the one of the metric's
+  own query by the entity over all time, whatever the query's dates and filters are. See the README
 - Group by `EACH(order__tags.tag_name)` to get a metric for the orders with each tag. An order counts once for each of its
   tags, so the rows can add up to more than the total. `overlapping_group_bys` of a result has the names of these columns. A
   query can have many of them, and two fields of the same table are about the same tag. `list_group_bys()` with metrics also
@@ -66,7 +77,7 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
   `competing_paths` of an `AMBIGUOUS_JOIN_PATH` error. If two semantic models give the same
   full name, the error has the names of the semantic models
 - `Dimension` and `TimeDimension` in a filter accept full names, such as `Dimension('order__customer__country')`
-- The [SF Civic example](examples/sf_civic/README.md), a dbt project with 397 metrics on San Francisco's open data
+- The [SF Civic example](examples/sf_civic/README.md), a dbt project with 398 metrics on San Francisco's open data
 
 ### Changed
 
@@ -119,6 +130,8 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
 - Return NULL for a total over no rows on ClickHouse, as on other engines, also if the column isn't `Nullable`.
   Previously, a sum was 0, an average was `nan`, the latest date was 1970-01-01, and `fill_nulls_with` had no effect
 - Group by the new name when a query renames a date in BigQuery, such as `metric_time__day` to `booked_on`. BigQuery rejected these queries
+- Fix two kinds of queries that BigQuery rejected: a metric with an offset that fills empty days, with a filter on a date or a column that isn't in the
+  grouping, such as `country = 'us' OR day = '2020-01-01'`, and a derived metric with a calculated group-by item in its formula, such as `metric_time__month`
 - Count each conversion once on Redshift. A conversion that matched base events on different nodes could be counted twice, as the SQL gave rows a random ID with `RANDOM()`. They're numbered now
 - Compare February 29 with February 28 of the year before on Redshift, as on the other engines, and not with March 1
 - Keep the decimals when averaging whole numbers on Redshift. The average of 1 and 2 was 1, and is 1.5 now
@@ -162,13 +175,21 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
 - Apply a query's column filters to the latest value instead of letting them change which value is the latest
 - Match each conversion with its latest event before applying the query's column filters
 - Quote column names that are reserved words, such as `order`, and `user` where the engine reads it as the logged-in user
-- Count missing rows as 0 when filtering by a metric. `{{ Metric('tag_count', ['order']) }} < 3` left out orders without tags. In a filter, a count or sum with nothing to add up is now 0, or the metric's `fill_nulls_with`, so use `= 0` instead of `IS NULL` to find them. Averages, minimums, maximums, percentiles, ratios and derived metrics still have no value there. A sum that isn't a number, such as an `INTERVAL` in PostgreSQL, is now an error in a filter, so convert it in the `expr`, e.g. to seconds
+- Count missing rows as 0 when filtering by a metric. `{{ Metric('tag_count', ['order']) }} < 3` left out orders without tags. In a filter, a count or sum without any rows is now 0, or the metric's `fill_nulls_with`, so use `= 0` instead of `IS NULL` to find them. If there are rows, but all values are NULL, the sum is NULL, as in the results of a query. Averages, minimums, maximums, percentiles, ratios and derived metrics still have no value there. A sum that isn't a number, such as an `INTERVAL` in PostgreSQL, is now an error in a filter, so convert it in the `expr`, e.g. to seconds
 - Keep the ID of a row that's in only one of the joined tables in a query without metrics, such as `order` for an order
   without notes when grouping by `note`, `order` and `order__status`. The ID was empty, filters on it and with `EXISTS`
   were wrong, and with three tables such a row could be repeated. The ID now needs the same type in each of the tables,
   as it already did for metrics from two models. If the types differ, add a cast to the `expr` of the entity
 - Keep a line break inside a quoted value of a filter or an `expr`. Indenting the SQL added spaces to the value, so the
   filter could find other rows
+- Return the median and continuous percentile of a metric with decimals on DuckDB and Redshift, also for a `DECIMAL` column
+  without them. On DuckDB, the median of 1 and 2 was 1 instead of 1.5. The result is a floating-point number now, so about 15
+  digits of a large decimal are exact. The median of a date or timestamp is an error now, which worked on DuckDB
+- Compile metrics with an exact median or percentile for BigQuery, which was an error. The approximate one hasn't changed
+- Calculate exact medians and percentiles of different columns in separate steps on Redshift, which can't have them in one
+  SELECT
+- Let a filter see the same value of a ratio or derived metric with `fill_nulls_with` as a query shows. If a customer only has
+  orders with an unknown amount, that's NULL. The fill value is for customers without orders
 
 ### From MetricFlow after 0.214.0
 
