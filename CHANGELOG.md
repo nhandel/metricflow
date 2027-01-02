@@ -56,6 +56,11 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
   values. See the README
 - A measure with `agg: count` and no `expr` counts the rows. A measure only needs a date if a metric uses it
 - A `percentile` of a measure that isn't a number, or one of 0 with another `agg`, is an error
+- A `dimension:` next to `metric:`, which is calculated from other dimensions of its entity, e.g. `order_kind` from whether an
+  order has a gift tag and its status. List them in `dimensions` and use their names in `expr`. SQL on the columns of a table
+  still goes in the model of that table. See the README
+- Such a `dimension:` can also list `metrics`, e.g. to group customers by their `revenue`. The value is the one of the metric's
+  own query by the entity over all time, whatever the query's dates and filters are. See the README
 - Group by `EACH(order__tags.tag_name)` to get a metric for the orders with each tag. An order counts once for each of its
   tags, so the rows can add up to more than the total. `overlapping_group_bys` of a result has the names of these columns. A
   query can have many of them, and two fields of the same table are about the same tag. `list_group_bys()` with metrics also

@@ -31,6 +31,7 @@ from ehat_semantic_interfaces.protocols.saved_query import (
 from ehat_semantic_interfaces.protocols.saved_query import (
     SavedQueryQueryParams,
 )
+from ehat_semantic_interfaces.protocols.top_level_dimension import TopLevelDimension
 from ehat_semantic_interfaces.protocols.where_filter import WhereFilterIntersection
 from ehat_semantic_interfaces.references import EntityReference, SemanticModelReference
 from ehat_semantic_interfaces.type_enums.entity_type import EntityType
@@ -139,6 +140,25 @@ class Dimension(SearchableElement):
             label=pydantic_dimension.label,
             entity_links=entity_links,
             semantic_model_reference=semantic_model_reference,
+        )
+
+    @classmethod
+    def from_top_level_dimension(
+        cls, dimension: TopLevelDimension, entity_links: Tuple[EntityReference, ...]
+    ) -> Dimension:
+        """Build from a dimension that is calculated from other dimensions, so it has no semantic model."""
+        return cls(
+            name=dimension.name,
+            dunder_name=DimensionSpec(element_name=dimension.name, entity_links=entity_links).dunder_name,
+            description=dimension.description,
+            type=dimension.type,
+            entity_links=entity_links,
+            type_params=None,
+            metadata=dimension.metadata,
+            semantic_model_reference=None,
+            config=dimension.config,
+            expr=dimension.expr,
+            label=dimension.label,
         )
 
     @property

@@ -7,6 +7,7 @@ from ehat_semantics.model.semantics.aggregated_dimension_lookup import Aggregate
 from ehat_semantics.model.semantics.collection_lookup import CollectionLookup
 from ehat_semantics.model.semantics.metric_lookup import MetricLookup
 from ehat_semantics.model.semantics.semantic_model_lookup import SemanticModelLookup
+from ehat_semantics.model.semantics.top_level_dimension_lookup import TopLevelDimensionLookup
 from ehat_semantics.semantic_graph.attribute_resolution.recipe_writer_path import (
     AttributeRecipeWriterPath,
 )
@@ -41,6 +42,7 @@ class SemanticManifestLookup:
         )
 
         self._aggregated_dimension_lookup = AggregatedDimensionLookup(semantic_manifest)
+        self._top_level_dimension_lookup = TopLevelDimensionLookup(semantic_manifest)
         self._collection_lookup = CollectionLookup(
             semantic_manifest.semantic_models, self._semantic_model_lookup, self._aggregated_dimension_lookup
         )
@@ -77,6 +79,10 @@ class SemanticManifestLookup:
     @property
     def aggregated_dimension_lookup(self) -> AggregatedDimensionLookup:  # noqa: D102
         return self._aggregated_dimension_lookup
+
+    @property
+    def top_level_dimension_lookup(self) -> TopLevelDimensionLookup:  # noqa: D102
+        return self._top_level_dimension_lookup
 
     @property
     def metric_lookup(self) -> MetricLookup:  # noqa: D102

@@ -200,6 +200,45 @@
   "sum_of_a_condition": {
     "sql": "SELECT\n  \"metrics\".\"msr_cases_311_closed_bool_sum\" AS \"cases_311_closed_bool\",\n  \"metrics\".\"msr_cases_311_resolution_hours_median\" AS \"median_311_resolution_hours\"\nFROM (\n  SELECT\n    \"cases_311_mf_ext\".\"msr_cases_311_closed_bool_sum\",\n    \"cases_311_mf_ext\".\"msr_cases_311_resolution_hours_median\"\n  FROM (\n    SELECT\n      SUM(CASE WHEN \"cases_311_mf_ext\".\"is_closed\" = 1 THEN 1 ELSE 0 END) AS \"msr_cases_311_closed_bool_sum\",\n      QUANTILE_CONT(\n        \"cases_311_mf_ext\".\"resolution_hours\",\n        0.5 ORDER BY \"cases_311_mf_ext\".\"resolution_hours\"\n      ) AS \"msr_cases_311_resolution_hours_median\"\n    FROM \"sf_civic_source\".\"fct_311_cases\" AS \"cases_311_mf_ext\"\n  ) AS \"cases_311_mf_ext\"\n) AS \"metrics\""
   },
+  "top_level_dimension": {
+    "not_compiled": "its `permit__inspection_state` isn't a dimension"
+  },
+  "top_level_dimension_by_fiscal_quarter": {
+    "not_compiled": "its group by's custom granularity `sf_fiscal_quarter` isn't converted"
+  },
+  "top_level_dimension_for_previous_month": {
+    "not_compiled": "its `geo__neighborhood__has_parking_meters` isn't a dimension"
+  },
+  "top_level_dimension_for_rows_without_a_permit": {
+    "not_compiled": "its `permit__inspection_state` isn't a dimension"
+  },
+  "top_level_dimension_from_metric": {
+    "not_compiled": "its `intersection__neighborhood__building_activity` isn't a dimension"
+  },
+  "top_level_dimension_from_metric_in_filter": {
+    "not_compiled": "its `geo__neighborhood__building_activity` isn't a dimension"
+  },
+  "top_level_dimension_from_metric_in_query": {
+    "not_compiled": "its `geo__neighborhood__building_activity` isn't a dimension"
+  },
+  "top_level_dimension_from_metric_without_metric": {
+    "not_compiled": "its `neighborhood` isn't a role of the constellation"
+  },
+  "top_level_dimension_from_ratio_and_dimension": {
+    "not_compiled": "its `intersection__neighborhood__case_handling` isn't a dimension"
+  },
+  "top_level_dimension_in_filter_of_running_total": {
+    "not_compiled": "its `geo__neighborhood__has_parking_meters` isn't a dimension"
+  },
+  "top_level_dimension_next_to_an_input": {
+    "not_compiled": "its `permit__inspection_state` isn't a dimension"
+  },
+  "top_level_dimension_through_another_table_and_in_filter": {
+    "not_compiled": "its `intersection__neighborhood__has_parking_meters` isn't a dimension"
+  },
+  "top_level_dimension_without_metric": {
+    "not_compiled": "its `permit` isn't a role of the constellation"
+  },
   "unique_entity_join": {
     "not_compiled": "its `parking_meter_post_unique__meter_vendor` isn't a dimension"
   },

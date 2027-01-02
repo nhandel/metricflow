@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import re
 from collections import OrderedDict, defaultdict
 from dataclasses import replace
 from typing import Dict, List, Mapping, Optional, Sequence, Set, Tuple
@@ -82,6 +83,7 @@ from ehat.dataflow.dataflow_plan_visitor import DataflowPlanNodeVisitor
 from ehat.dataflow.nodes.add_generated_uuid import AddGeneratedUuidColumnNode
 from ehat.dataflow.nodes.aggregate_simple_metric_inputs import AggregateSimpleMetricInputsNode
 from ehat.dataflow.nodes.alias_specs import AliasSpecsNode
+from ehat.dataflow.nodes.calculate_dimension import CalculateDimensionNode
 from ehat.dataflow.nodes.combine_aggregated_outputs import CombineAggregatedOutputsNode
 from ehat.dataflow.nodes.compute_conditional_simple_metrics import (
     ComputeConditionalSimpleMetricsNode,
@@ -1389,10 +1391,15 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
             sql_select_node=self._swap_column_names(result, swaps) if swaps else result,
         )
 
-    def _swap_column_names(self, source: SqlSelectStatementNode, swaps: Mapping[str, str]) -> SqlSelectStatementNode:
+    def _swap_column_names(
+        self,
+        source: SqlSelectStatementNode,
+        swaps: Mapping[str, str],
+        description: str = "Disambiguate metric and group-by columns",
+    ) -> SqlSelectStatementNode:
         source_alias = self._next_unique_table_alias()
         return SqlSelectStatementNode.create(
-            description="Disambiguate metric and group-by columns",
+            description=description,
             select_columns=tuple(
                 SqlSelectColumn(
                     expr=column.reference_from(source_alias),
@@ -2510,7 +2517,7 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
             aggregated_dimension = self._semantic_manifest_lookup.aggregated_dimension_lookup.find_for_element(
                 join.element_reference
             )
-            assert aggregated_dimension is not None, f"{join} isn't for a dimension with an aggregation"
+            assert aggregated_dimension is not None, f"{join} isn't for a dimension with a measure"
             key_instance = reference_to_key_instance[join.entity_reference]
             join_desc, result = converter.join_aggregated_dimension(
                 aggregated_dimension,
@@ -2550,6 +2557,170 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
                 join_descs=tuple(join_descs),
             ),
         )
+
+    def visit_calculate_dimension_node(self, node: CalculateDimensionNode) -> SqlDataSet:
+        """Calculates the value from columns that have the names in the expression, and nothing else has one of its words.
+
+        e.g. for `order__order_kind`, if the rows have an item with a `status` as well:
+
+            SELECT
+              subq_3.order
+              , subq_3.order__order_kind
+              , subq_3.ehat__other_status AS status
+            FROM (
+              SELECT
+                subq_2.order
+                , subq_2.ehat__other_status
+                , CASE WHEN subq_2.order IS NULL THEN NULL ELSE CASE WHEN is_gift THEN 'gift' ELSE status END END
+                  AS order__order_kind
+              FROM (
+                SELECT
+                  subq_1.order
+                  , subq_1.status AS ehat__other_status
+                  , subq_1.order__is_gift AS is_gift
+                  , subq_1.order__status AS status
+                FROM (<items>) subq_1
+              ) subq_2
+            ) subq_3
+
+        A metric is joined where the names are changed, so that its column has no other name that something else can have. e.g. for
+        the `revenue` of a customer:
+
+            SELECT
+              subq_1.customer
+              , COALESCE(
+                subq_4.revenue, CASE WHEN subq_1.customer IS NULL THEN NULL WHEN subq_4.customer IS NULL THEN 0 END
+              ) AS revenue
+            FROM (<items>) subq_1
+            LEFT OUTER JOIN (<the revenue for each customer>) subq_4
+            ON subq_1.customer = subq_4.customer
+        """
+        calculation = node.calculation
+        parent_data_set = self.get_output_data_set(node.parent_node)
+        parent_select_node = parent_data_set.checked_sql_select_node
+        input_names = tuple(spec.element_name for spec in (*calculation.input_specs, *calculation.metric_specs))
+        # All words of the expression, as a warehouse could read any of them as a column, e.g. the unit in
+        # `DATE_TRUNC(mm, signup)`. Names without quotes aren't case-sensitive in most warehouses.
+        words = frozenset(re.findall(r"\w+", calculation.expr.lower()))
+        other_names = {
+            column.column_alias: f"ehat__other_{column.column_alias}"
+            for column in parent_select_node.select_columns
+            if column.column_alias.lower() in words.union(input_names)
+        }
+
+        parent_alias = self._next_unique_table_alias()
+        other_columns = tuple(
+            SqlSelectColumn(
+                expr=column.reference_from(parent_alias),
+                column_alias=other_names.get(column.column_alias, column.column_alias),
+            )
+            for column in parent_select_node.select_columns
+        )
+        (key_column_name,) = (
+            instance.associated_column.column_name
+            for instance in parent_data_set.instance_set.entity_instances
+            if instance.spec == calculation.key_spec
+        )
+        metric_exprs_and_joins = tuple(
+            self._join_metric_by_key(
+                metric_spec,
+                metric_node,
+                SqlColumnReferenceExpression.from_column_reference(parent_alias, key_column_name),
+            )
+            for metric_spec, metric_node in zip(calculation.metric_specs, node.metric_nodes, strict=True)
+        )
+        input_exprs = (
+            *(
+                SqlColumnReferenceExpression.from_column_reference(
+                    parent_alias, parent_data_set.column_association_for_dimension(spec).column_name
+                )
+                for spec in calculation.input_specs
+            ),
+            *(metric_expr for metric_expr, _ in metric_exprs_and_joins),
+        )
+        renamed_source = SqlSelectStatementNode.create(
+            description="Use the names in the expression",
+            select_columns=(
+                *other_columns,
+                *(
+                    SqlSelectColumn(expr=input_expr, column_alias=input_name)
+                    for input_expr, input_name in zip(input_exprs, input_names, strict=True)
+                ),
+            ),
+            from_source=parent_select_node,
+            from_source_alias=parent_alias,
+            join_descs=tuple(join_desc for _, join_desc in metric_exprs_and_joins),
+        )
+        renamed_source_alias = self._next_unique_table_alias()
+        key_is_null = SqlIsNullExpression.create(
+            SqlColumnReferenceExpression.from_column_reference(
+                renamed_source_alias, other_names.get(key_column_name, key_column_name)
+            )
+        )
+        output_column = self._column_association_resolver.resolve_spec(calculation.output_spec)
+        result = SqlSelectStatementNode.create(
+            description=node.description,
+            select_columns=(
+                *(
+                    SqlSelectColumn.from_column_reference(renamed_source_alias, column.column_alias)
+                    for column in other_columns
+                ),
+                SqlSelectColumn(
+                    expr=SqlCaseExpression.create(
+                        when_to_then_exprs={key_is_null: SqlNullExpression.create()},
+                        else_expr=SqlStringExpression.create(sql_expr=calculation.expr, used_columns=input_names),
+                    ),
+                    column_alias=output_column.column_name,
+                ),
+            ),
+            from_source=renamed_source,
+            from_source_alias=renamed_source_alias,
+        )
+        output_instance = DimensionInstance(
+            associated_columns=(output_column,),
+            # No semantic model has it.
+            defined_from=(),
+            spec=calculation.output_spec,
+        )
+        return SqlDataSet(
+            instance_set=InstanceSet.merge(
+                [parent_data_set.instance_set, InstanceSet(dimension_instances=(output_instance,))]
+            ),
+            sql_select_node=self._swap_column_names(
+                result,
+                {other_name: name for name, other_name in other_names.items()},
+                description="Restore the other names",
+            )
+            if other_names
+            else result,
+        )
+
+    def _join_metric_by_key(
+        self, metric_spec: GroupByMetricSpec, metric_node: DataflowPlanNode, key_expr: SqlExpressionNode
+    ) -> Tuple[SqlExpressionNode, SqlJoinDescription]:
+        """Return the value of a metric for the key in each row, and the join for it. The join never adds rows."""
+        metric_data_set = self.get_output_data_set(metric_node)
+        metric_alias = self._next_unique_table_alias()
+        (metric_instance,) = metric_data_set.instance_set.metric_instances
+        (entity_instance,) = metric_data_set.instance_set.entity_instances
+        joined_key_expr = SqlColumnReferenceExpression.from_column_reference(
+            metric_alias, entity_instance.associated_column.column_name
+        )
+        metric_expr = self._fill_metric_without_rows(
+            metric_expr=SqlColumnReferenceExpression.from_column_reference(
+                metric_alias, metric_instance.associated_column.column_name
+            ),
+            metric_reference=MetricReference(metric_spec.element_name),
+            entity_expr=key_expr,
+            joined_entity_expr=joined_key_expr,
+        )
+        join_desc = SqlJoinDescription(
+            right_source=metric_data_set.checked_sql_select_node,
+            right_source_alias=metric_alias,
+            on_condition=SqlComparisonExpression.create(key_expr, SqlComparison.EQUALS, joined_key_expr),
+            join_type=SqlJoinType.LEFT_OUTER,
+        )
+        return metric_expr, join_desc
 
     def visit_join_to_each_node(self, node: JoinToEachNode) -> SqlDataSet:
         """Joins the groups of an `EACH(...)`. See `ExistsMatchSqlBuilder.add_each_columns` for an example."""

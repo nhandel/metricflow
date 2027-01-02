@@ -6,10 +6,14 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple
 
-from ehat_semantic_interfaces.aggregated_dimensions import find_aggregated_dimensions
+from ehat_semantic_interfaces.aggregated_dimensions import (
+    find_aggregated_dimensions,
+    find_entities_without_need_for_model,
+)
 from ehat_semantic_interfaces.entity_joins import MAX_JOIN_HOPS, is_valid_entity_join
 from ehat_semantic_interfaces.protocols.entity import Entity
 from ehat_semantic_interfaces.protocols.semantic_model import SemanticModel
+from ehat_semantic_interfaces.protocols.top_level_dimension import TopLevelDimension
 from ehat_semantic_interfaces.type_enums import EntityType
 
 logger = logging.getLogger(__name__)
@@ -37,6 +41,17 @@ class EntityPath:
     place: JoinPlace
 
 
+@dataclass(frozen=True)
+class JoinPathWalk:
+    """The default way to an entity, as far as it goes."""
+
+    # All entities of the path if it's complete, e.g. `(order, customer)`. Otherwise, the ones before it ended.
+    entity_names: Tuple[str, ...]
+    # Where each of the entities was looked up, and the place where the next one is missing.
+    places: Tuple[JoinPlace, ...]
+    is_complete: bool
+
+
 class JoinPathLookup:
     """Finds the full path for a short name such as `customer`, from what the semantic models declare.
 
@@ -51,7 +66,9 @@ class JoinPathLookup:
     query or the dimension that is asked for.
     """
 
-    def __init__(self, semantic_models: Sequence[SemanticModel]) -> None:  # noqa: D107
+    def __init__(  # noqa: D107
+        self, semantic_models: Sequence[SemanticModel], top_level_dimensions: Sequence[TopLevelDimension]
+    ) -> None:
         self._models: Mapping[str, SemanticModel] = {model.name: model for model in semantic_models}
         name_to_right_entities: Dict[str, List[Tuple[SemanticModel, Entity]]] = defaultdict(list)
         for model in semantic_models:
@@ -76,6 +93,12 @@ class JoinPathLookup:
         self._aggregated_dimension_names = frozenset(
             (aggregated_dimension.entity.name, aggregated_dimension.dimension.name)
             for aggregated_dimension in find_aggregated_dimensions(semantic_models)
+        )
+        self._top_level_dimension_names = frozenset(
+            (dimension.entity, dimension.name) for dimension in top_level_dimensions
+        )
+        self._entities_without_need_for_model = find_entities_without_need_for_model(
+            semantic_models, top_level_dimensions
         )
         # The results are for a few hundred places at most, and they're the same for each query.
         self.find_steps = lru_cache(maxsize=None)(self._find_steps)
@@ -103,10 +126,7 @@ class JoinPathLookup:
             if entity.reference.element_name == entity_name:
                 joined_entity_names.add(entity.name)
                 model_names.update(self._joined_model_names[(model.name, entity_name)])
-        has_aggregated_dimension = any(
-            entity_name in joined_entity_names for entity_name, _ in self._aggregated_dimension_names
-        )
-        if not model_names and not has_aggregated_dimension:
+        if not model_names and self._entities_without_need_for_model.isdisjoint(joined_entity_names):
             return None
         # A name is only a role of one entity, which is checked by another validation rule.
         return JoinPlace(model_names=tuple(sorted(model_names)), joined_entity_name=min(joined_entity_names))
@@ -193,29 +213,36 @@ class JoinPathLookup:
         (step,) = steps
         return None if self.is_role(place, step, target) else step
 
-    def find_path(
-        self, place: JoinPlace, target: str, default_paths: Mapping[str, str] = {}  # noqa: B006
-    ) -> Optional[EntityPath]:
-        """Return the path from the place to the target, or None if it isn't clear or needs too many joins.
+    def walk(self, place: JoinPlace, target: str, default_paths: Mapping[str, str] = {}) -> JoinPathWalk:  # noqa: B006
+        """Follow the default path from the place to the target, until something isn't clear or it needs too many joins.
 
         `default_paths` are the ones of a metric, so those only apply to the first place.
         """
         path: List[str] = []
+        places = [place]
         while True:
+            place = places[-1]
             if self.has_entity(place, target):
-                return EntityPath(entity_names=tuple(path) + (target,), place=place)
+                return JoinPathWalk(tuple(path) + (target,), tuple(places), is_complete=True)
             step = default_paths.get(target) or self._choose_step(place, target)
             if step is None:
-                return None
+                return JoinPathWalk(tuple(path), tuple(places), is_complete=False)
             path.append(step)
             if self.is_role(place, step, target):
-                return EntityPath(entity_names=tuple(path), place=place)
+                return JoinPathWalk(tuple(path), tuple(places), is_complete=True)
             next_place = self.get_next_place(place, step)
             # The last entity doesn't need a join, as its key is in the previous semantic model.
             if next_place is None or len(path) > MAX_JOIN_HOPS:
-                return None
-            place = next_place
+                return JoinPathWalk(tuple(path), tuple(places), is_complete=False)
+            places.append(next_place)
             default_paths = {}
+
+    def find_path(
+        self, place: JoinPlace, target: str, default_paths: Mapping[str, str] = {}  # noqa: B006
+    ) -> Optional[EntityPath]:
+        """Return the path from the place to the target, or None if it isn't clear or needs too many joins. See `walk`."""
+        walk = self.walk(place, target, default_paths)
+        return EntityPath(entity_names=walk.entity_names, place=walk.places[-1]) if walk.is_complete else None
 
     def is_join_path(self, model_name: str, full_name: Sequence[str]) -> bool:
         """Return whether each entity in the name is joined to get to the last element.
@@ -232,7 +259,8 @@ class JoinPathLookup:
         return self.has_entity(place, full_name[-1]) or self._has_dimension(place, full_name[-1])
 
     def _has_dimension(self, place: JoinPlace, element_name: str) -> bool:
-        return (place.joined_entity_name, element_name) in self._aggregated_dimension_names or any(
+        names = (place.joined_entity_name, element_name)
+        return (names in self._aggregated_dimension_names or names in self._top_level_dimension_names) or any(
             dimension.name == element_name and dimension.measure is None
             for model in self.get_models(place)
             for dimension in model.dimensions

@@ -188,6 +188,7 @@ semantic_model:
       type_params: {time_granularity: day}
       measure: first_ordered
       entity: customer
+    - {name: status, type: categorical}
 ```
 
 Then `order__is_gift`, `order__latest_status` and `customer__first_order_at__month` work like any other field, in a group-by and in
@@ -234,6 +235,84 @@ a model of the orders, and it makes no difference if there is one.
 Not available: models with validity windows or partitions, fields of other models in `expr`, and metrics that use such a
 dimension as their date. `EXISTS(order__tags ...)` is only for filters, and can't be in an `expr`. `non_additive_dimension`,
 `use_discrete_percentile` and `use_approximate_percentile` aren't available in a measure that a dimension uses.
+
+### Calculate a dimension from other dimensions
+
+SQL on the columns of a table goes in the model of that table. SQL on dimensions goes top-level, like a metric:
+
+```yaml
+dimension:
+  name: order_kind
+  entity: order
+  type: categorical
+  dimensions: [is_gift, status]
+  expr: "CASE WHEN is_gift THEN 'gift' ELSE status END"
+---
+dimension:
+  name: tag_count_group
+  entity: order
+  type: categorical
+  dimensions: [number_of_tags]
+  expr: "CASE WHEN number_of_tags = 0 THEN '0' WHEN number_of_tags <= 2 THEN '1-2' ELSE '3+' END"
+```
+
+Here, `status` is a dimension in the model of the orders, and `is_gift` and `number_of_tags` are calculated from the tags. A
+column has to be a dimension before `expr` can use it. Then `order__order_kind` works like any other field, also as
+`item__order__order_kind`, for a role such as `first_order__order_kind`, and in the filter of a metric.
+
+- `dimensions` lists the names that `expr` uses, next to the [metrics](#use-a-metric-in-a-dimension). They're categorical dimensions of the same entity, from any semantic model, and
+  each of them has one definition. A name can't be an input if a warehouse reads it as something else, such as `true` and
+  `user`, or if it always needs quotes, such as `group`. A word that only some warehouses reserve is allowed, and can fail on
+  those, such as `type` on Redshift.
+- An input with values that are valid for a period needs a metric in the query, as its date says which value to use.
+- `expr` can use functions that return one value for one row, also with the unit of a date, such as `DATE_TRUNC(signup, MONTH)`
+  on BigQuery. Aggregations, window functions, functions that return many rows such as `unnest`, and `COLUMNS` and `IDENTIFIER`
+  are errors when the manifest is checked. So are subqueries, a table in front of a name, and a name that isn't listed, unless
+  it can be the unit of a date. The check only sees what the SQL parser sees, so the warehouse can still refuse an `expr`.
+- The name has to be new for the entity. It can't be the name of another entity or a role either, as `order__customer` can
+  already be the key of the customer.
+- In a row without an order, the value is NULL. An order without tags has the `tag_count_group` `'0'`. An item with an order that
+  isn't in `orders` still gets a calculated value, where `status` is NULL.
+- As in the section above, a query without a metric lists the orders of the model where `order` is the primary entity. The
+  tables of the inputs don't add any. For a role such as `first_order__order_kind`, such a query only works if all inputs are
+  metrics or have a `measure`.
+
+Not available yet: times, other top-level dimensions and dimensions of other entities in `dimensions`, `type: time`, and the use
+of such a dimension inside of `EXISTS` or `EACH`.
+
+#### Use a metric in a dimension
+
+List the metrics in `metrics`, for example to group customers by their revenue:
+
+```yaml
+dimension:
+  name: customer_group
+  entity: customer
+  type: categorical
+  dimensions: [region]
+  metrics: [revenue]
+  expr: "CASE WHEN revenue > 1000 AND region = 'eu' THEN 'big eu' ELSE 'other' END"
+```
+
+`revenue` is what a query of `revenue` by `customer` returns, over all time. A date or a filter in the query that uses
+`customer__customer_group` doesn't change it, so a customer is in the same group in every month. A filter in the definition of the
+metric counts.
+
+- It's always about the entity itself. `seller__customer_group` is from what the seller bought as a customer, and
+  `manager__pay_group` from the manager's own pay.
+- With only `metrics`, the dimension works wherever the key of the customer is, also if no semantic model has a row for each
+  customer. Without a metric in the query, there has to be one, as it has the customers to list.
+- A customer without orders has the `revenue` 0. A count is 0 too, other aggregations are NULL, and `fill_nulls_with` comes first.
+  If a customer has orders and all amounts are NULL, the `revenue` is NULL. For a ratio or a derived metric, a customer that isn't
+  in the result of its query has NULL. To get a 0 for its inputs, list those instead and write the formula in the `expr`.
+- Simple, ratio and derived metrics work. Cumulative and conversion metrics and offsets need a date, so they're errors, also
+  further inside and in the filter of a metric.
+- Each simple metric needs a path to the customer, or a [default](#choose-between-join-paths) if there are several. A role only
+  counts if it's the default.
+- A dimension can't use a metric that depends on the dimension itself, for example in its filter, or one with the name of the
+  entity.
+- A new order can change the group of a customer in every month. So `map_affected_buckets` asks for a full rebuild if a table that
+  the metric reads has changed.
 
 ### One row for each tag
 

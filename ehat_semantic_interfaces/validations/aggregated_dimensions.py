@@ -6,6 +6,7 @@ from typing import Dict, Generic, Iterable, List, Sequence, Set, Tuple
 
 from ehat_semantic_interfaces.aggregated_dimensions import (
     find_aggregated_dimensions,
+    find_dimensions_of_entities,
     find_foreign_entity,
     find_measure,
     find_problem_with_row_key,
@@ -84,15 +85,8 @@ class AggregatedDimensionRule(SemanticManifestValidationRule[SemanticManifestT],
     def _find_repeated_names(semantic_manifest: SemanticManifestT) -> Iterable[ValidationIssue]:
         """Check that e.g. `order__is_gift` has one definition, as it's used for every table that has the key of an order."""
         name_to_models: Dict[Tuple[str, str], Set[str]] = defaultdict(set)
-        for semantic_model in semantic_manifest.semantic_models:
-            # A foreign entity isn't in the names of the semantic model's own dimensions, and only those can have a role.
-            entity_names = {entity.name for entity in semantic_model.entities if entity.type is not EntityType.FOREIGN}
-            if semantic_model.primary_entity is not None:
-                entity_names.add(semantic_model.primary_entity)
-            for dimension in semantic_model.dimensions:
-                if dimension.measure is None:
-                    for entity_name in entity_names:
-                        name_to_models[(entity_name, dimension.name)].add(semantic_model.name)
+        for names, dimensions in find_dimensions_of_entities(semantic_manifest.semantic_models).items():
+            name_to_models[names].update(semantic_model.name for semantic_model, _ in dimensions)
 
         for aggregated_dimension in find_aggregated_dimensions(semantic_manifest.semantic_models):
             entity_name = aggregated_dimension.entity.name
