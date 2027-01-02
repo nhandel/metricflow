@@ -10,7 +10,7 @@ import importlib.util
 import logging
 from pathlib import Path
 from types import ModuleType
-from typing import Any, Mapping
+from typing import Mapping
 
 import pytest
 import yaml
@@ -43,7 +43,7 @@ def compiler(library: ModuleType) -> EhatCompiler:  # noqa: D103
 
 
 @pytest.mark.parametrize("question", [q for q in QUESTIONS if "ehat" in q], ids=lambda question: question["id"])
-def test_ehat_query_compiles(library: ModuleType, compiler: EhatCompiler, question: Mapping[str, Any]) -> None:
+def test_ehat_query_compiles(library: ModuleType, compiler: EhatCompiler, question: Mapping[str, object]) -> None:
     """A metric or dimension of the query can't be renamed or removed without the question."""
     assert library.ehat_sql(question["ehat"], compiler)
 

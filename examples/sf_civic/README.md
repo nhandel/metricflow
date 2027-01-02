@@ -1,7 +1,7 @@
 # SF Civic: the ehat example
 
 A dbt project that turns San Francisco's open data into a warehouse with a semantic layer. It covers 311 cases, crashes,
-bike trips, permits, parking, budgets, BART, property and elections: 46 source tables, 92 semantic models and 391 metrics.
+bike trips, permits, parking, budgets, BART, property and elections: 46 source tables, 91 semantic models and 395 metrics.
 
 ehat uses it in two ways:
 
@@ -31,6 +31,25 @@ a test can fail on a new download after a publisher changes something; the test'
 The models also run on ClickHouse and Postgres. Load them with `scripts/load_clickhouse.py` or
 `scripts/load_postgres.py`, then follow [Running individual builds](./DATA_DICTIONARY.md#running-individual-builds).
 
+## Questions with known answers
+
+[`questions/`](./questions) has questions about the data as people ask them, to test an agent or a change. Each one in
+`questions.yaml` has one right answer, the SQL that gives it, what a hasty reader gets wrong, and for most of them the same
+question as a metric query. Agencies revise their data, so the SQL is the key, and the recorded answer is what it gave for
+the data of one day.
+
+After the build, run these from the root of the repository:
+
+```bash
+hatch run dev-env:python examples/sf_civic/scripts/check_questions.py   # SQL and metric queries agree; no agent needed
+hatch run dev-env:python examples/sf_civic/scripts/write_notes.py       # notes for an agent that asks in SQL
+hatch run dev-env:python examples/sf_civic/scripts/ask_agent.py --model <model> --only q01,q02
+```
+
+The last one runs the `claude` command on the questions, once with SQL and the notes and once with ehat, and scores the
+answers. It costs what those runs cost. It counts tokens as if no earlier run had asked anything, since repeated runs of one
+question look cheaper than they are.
+
 ## Change a metric or model
 
 The tests read a compact copy of the semantic manifest. After changing anything in `dbt_project`, update that copy:
@@ -52,6 +71,7 @@ Add `--check` to the second command to see whether the copy is current without c
 | `calculated_dimensions.yml` | Dimensions that are calculated from many rows, such as whether a permit ever failed an inspection, and metrics that only use some rows, such as the cost of the last permit |
 | `top_level_dimensions.yml` | Dimensions that are calculated from other dimensions and metrics, such as the state of a permit |
 | `packs/` | Tables added after the original 20 |
+| `questions/` | Questions with known answers, and questions without one |
 | `snapshots/` | Row counts and checksums used to check a download |
 | `metricflow_v2/` | Compiles the test cases with MetricFlow v2, to track where its results differ |
 | [DATA_DICTIONARY.md](./DATA_DICTIONARY.md) | Every table and metric in detail |
