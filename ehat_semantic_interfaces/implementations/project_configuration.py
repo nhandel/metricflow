@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+from importlib.metadata import version
 from typing import List, Optional
 
-from importlib_metadata import version
 from typing_extensions import override
 
 from ehat_pydantic_shim import Field, validator
@@ -38,7 +38,7 @@ class PydanticProjectConfiguration(HashableBaseModel, ModelWithMetadataParsing, 
     @validator("dsi_package_version", always=True)
     @classmethod
     def __create_default_dsi_package_version(cls, value: Optional[PydanticSemanticVersion]) -> PydanticSemanticVersion:
-        """Returns the version of the dbt_semantic_interfaces package that generated this manifest."""
+        """Keep the version that the manifest names, or else use the version of ehat."""
         if value is not None and value != UNKNOWN_VERSION_SENTINEL:
             return value
         return PydanticSemanticVersion.create_from_string(version("ehat"))

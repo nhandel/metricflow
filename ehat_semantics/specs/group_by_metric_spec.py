@@ -57,11 +57,6 @@ class GroupByMetricSpec(LinkableInstanceSpec, SerializableDataclass):
         )
 
     @property
-    def last_entity_link(self) -> EntityReference:  # noqa: D102
-        assert len(self.entity_links) > 0, f"Spec does not have any entity links: {self}"
-        return self.entity_links[-1]
-
-    @property
     def metric_subquery_entity_spec(self) -> EntitySpec:
         """Spec for the entity that the metric will be grouped by in the metric subquery."""
         assert (

@@ -103,21 +103,6 @@ class PushDownResult:
             max_metric_default_time_granularity=self.max_metric_default_time_granularity,
         )
 
-    def filter_candidates_by_patterns(self, spec_patterns: Sequence[SpecPattern]) -> PushDownResult:
-        """Create a new result where only the candidates matching the patterns are included."""
-        if len(spec_patterns) == 0:
-            return self
-
-        candidate_set = self.candidate_set
-        for spec_pattern in spec_patterns:
-            candidate_set = candidate_set.filter_candidates_by_pattern(spec_pattern)
-
-        return PushDownResult(
-            candidate_set=candidate_set,
-            issue_set=self.issue_set,
-            max_metric_default_time_granularity=self.max_metric_default_time_granularity,
-        )
-
 
 class DagTraversalPathTracker:
     """Helps track the path traveled by a visitor through the nodes in a group-by-tem resolution DAG."""

@@ -1,18 +1,16 @@
 from __future__ import annotations
 
-from typing import Dict, Mapping, Sequence
+from typing import Sequence
 
 from ehat_semantics.toolkit.ehat_logging.lazy_formattable import LazyFormat
 
-from ehat_semantic_interfaces.enum_extension import assert_values_exhausted
 from ehat_semantic_interfaces.protocols import Dimension
 from ehat_semantic_interfaces.protocols.semantic_model import SemanticModel
 from ehat_semantic_interfaces.references import (
     EntityReference,
     LinkableElementReference,
-    TimeDimensionReference,
 )
-from ehat_semantic_interfaces.type_enums import DimensionType, EntityType, TimeGranularity
+from ehat_semantic_interfaces.type_enums import EntityType
 
 
 class SemanticModelHelper:
@@ -76,25 +74,3 @@ class SemanticModelHelper:
                 dimensions=lambda: [dimension.name for dimension in semantic_model.dimensions],
             )
         )
-
-    @staticmethod
-    def get_time_dimension_grains(semantic_model: SemanticModel) -> Mapping[TimeDimensionReference, TimeGranularity]:
-        """Return a mapping of the defined time granularity of the time dimensions in the semantic mode."""
-        time_dimension_reference_to_grain: Dict[TimeDimensionReference, TimeGranularity] = {}
-
-        for dimension in semantic_model.dimensions:
-            if dimension.type is DimensionType.TIME:
-                if dimension.type_params is None:
-                    raise ValueError(
-                        f"A dimension is specified as a time dimension but does not specify a gain. This should have "
-                        f"been caught in semantic-manifest validation {dimension=} {semantic_model=}"
-                    )
-                time_dimension_reference_to_grain[
-                    dimension.reference.time_dimension_reference
-                ] = dimension.type_params.time_granularity
-            elif dimension.type is DimensionType.CATEGORICAL:
-                pass
-            else:
-                assert_values_exhausted(dimension.type)
-
-        return time_dimension_reference_to_grain

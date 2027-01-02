@@ -40,7 +40,7 @@ from ehat_semantics.toolkit.ehat_logging.lazy_formattable import LazyFormat
 from more_itertools import bucket
 from typing_extensions import TypeVar
 
-from ehat.dataflow.builder.aggregation_helper import InstanceAliasMapping, NullFillValueMapping
+from ehat.dataflow.builder.aggregation_helper import NullFillValueMapping
 from ehat.dataflow.nodes.join_to_base import ValidityWindowJoinDescription
 from ehat.plan_conversion.select_column_gen import SelectColumnSet
 from ehat.sql.sql_plan import (
@@ -362,56 +362,6 @@ class UpdateSimpleMetricInputFillNullsWith(InstanceSetTransform[InstanceSet]):
     def transform(self, instance_set: InstanceSet) -> InstanceSet:  # noqa: D102
         return InstanceSet(
             simple_metric_input_instances=self._update_fill_nulls_with(instance_set.simple_metric_input_instances),
-            dimension_instances=instance_set.dimension_instances,
-            time_dimension_instances=instance_set.time_dimension_instances,
-            entity_instances=instance_set.entity_instances,
-            group_by_metric_instances=instance_set.group_by_metric_instances,
-            metric_instances=instance_set.metric_instances,
-            metadata_instances=instance_set.metadata_instances,
-        )
-
-
-class AliasAggregatedSimpleMetricInputs(InstanceSetTransform[InstanceSet]):
-    """Returns a new instance set where all simple-metric inputs have been assigned an alias spec."""
-
-    def __init__(self, alias_mapping: InstanceAliasMapping) -> None:
-        """Initializer stores the input specs, which contain the aliases for each simple-metric input.
-
-        Note this class only works if used in conjunction with an `AggregateSimpleMetricInputsNode` that has been generated
-        by querying a single semantic model for a single set of aggregated simple-metric inputs. This is currently enforced
-        by the structure of the `DataflowPlanBuilder`, which ensures each `AggregateSimpleMetricInputsNode` corresponds to
-        a single semantic model set of simple-metric inputs for a single metric, and that these outputs will then be
-        combined via joins.
-        """
-        self._alias_mapping = alias_mapping
-
-    def _alias_simple_metric_input_instances(
-        self, instances: Tuple[SimpleMetricInputInstance, ...]
-    ) -> Tuple[SimpleMetricInputInstance, ...]:
-        """Update all simple-metric input instances with aliases, if any are found in the input spec set."""
-        aliased_instances: List[SimpleMetricInputInstance] = []
-        for instance in instances:
-            spec = instance.spec
-            aliased_spec = self._alias_mapping.aliased_spec(spec)
-            if aliased_spec is not None:
-                aliased_instances.append(
-                    SimpleMetricInputInstance(
-                        associated_columns=instance.associated_columns,
-                        spec=aliased_spec,
-                        aggregation_state=instance.aggregation_state,
-                        defined_from=instance.defined_from,
-                    )
-                )
-            else:
-                aliased_instances.append(instance)
-
-        return tuple(aliased_instances)
-
-    def transform(self, instance_set: InstanceSet) -> InstanceSet:  # noqa: D102
-        return InstanceSet(
-            simple_metric_input_instances=self._alias_simple_metric_input_instances(
-                instance_set.simple_metric_input_instances
-            ),
             dimension_instances=instance_set.dimension_instances,
             time_dimension_instances=instance_set.time_dimension_instances,
             entity_instances=instance_set.entity_instances,

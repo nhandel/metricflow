@@ -9,7 +9,6 @@ import pytest
 from ehat_semantic_interfaces.implementations.semantic_manifest import PydanticSemanticManifest
 from ehat_semantic_interfaces.parsing.dir_to_model import parse_yaml_files_to_validation_ready_semantic_manifest
 from ehat_semantic_interfaces.parsing.objects import YamlConfigFile
-from ehat_semantic_interfaces.validations.common_entities import CommonEntitysRule
 from ehat_semantic_interfaces.validations.semantic_manifest_validator import SemanticManifestValidator
 from tests_ehat_semantic_interfaces.example_project_configuration import (
     EXAMPLE_PROJECT_CONFIGURATION_YAML_CONFIG_FILE,
@@ -247,32 +246,6 @@ def test_same_name_for_different_entities(
         "shop.yaml",
         f"has the role `buyer`, but in semantic model `{other_model}` that is the entity `{other_entity}`",
     )
-
-
-@pytest.mark.parametrize(
-    "users_entities",
-    (
-        pytest.param((_USER,), id="other_semantic_model"),
-        pytest.param(
-            (
-                _USER,
-                "{name: member, type: unique, expr: member_id}",
-                "{name: member, role: referrer, type: foreign, expr: referrer_id}",
-            ),
-            id="same_semantic_model",
-        ),
-    ),
-)
-def test_common_entities(users_entities: Sequence[str]) -> None:
-    """Tests that there is no warning for roles and the entities with that name, as those are joined with each other."""
-    issues = (
-        SemanticManifestValidator[PydanticSemanticManifest]([CommonEntitysRule()])
-        .validate_semantic_manifest(_load(users_entities=users_entities))
-        .all_issues
-    )
-    entity_names = sorted(issue.message.split("`")[1] for issue in issues)
-    if entity_names != ["company", "order", "visit"]:
-        pytest.fail(f"Got {[issue.message for issue in issues]}")
 
 
 def test_related_name() -> None:

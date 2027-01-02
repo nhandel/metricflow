@@ -5,10 +5,6 @@ from typing import Optional
 from ehat_semantic_interfaces.parsing.yaml_loader import ParsingContext
 
 
-class ConstraintParseException(Exception):  # noqa: D101
-    pass
-
-
 class ParsingException(Exception):  # noqa: D101
     def __init__(  # noqa: D107
         self, message: str, ctx: Optional[ParsingContext] = None, config_filepath: Optional[str] = None

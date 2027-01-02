@@ -41,10 +41,6 @@ class NodeId:
     def __repr__(self) -> str:  # noqa: D105
         return self.id_str
 
-    @staticmethod
-    def create_unique(id_prefix: IdPrefix) -> NodeId:  # noqa: D102
-        return NodeId(str(SequentialIdGenerator.create_next_id(id_prefix)))
-
 
 class DagNodeVisitor(Generic[VisitorOutputT], ABC):
     """An object that can be used to visit the nodes of a DAG graph."""
@@ -119,10 +115,6 @@ class DagNode(EhatPrettyFormattable, Generic[DagNodeT], ABC):
     def create_unique_id(cls) -> NodeId:
         """Create and return a unique identifier to use when creating nodes."""
         return NodeId(id_str=SequentialIdGenerator.create_next_id(cls.id_prefix()).str_value)
-
-    def accept_dag_node_visitor(self, visitor: DagNodeVisitor[VisitorOutputT]) -> VisitorOutputT:
-        """Visit this node."""
-        return visitor.visit_node(self)
 
     def structure_text(self, formatter: EhatDagTextFormatter = EhatDagTextFormatter()) -> str:
         """Return a text representation that shows the structure of the DAG component starting from this node."""

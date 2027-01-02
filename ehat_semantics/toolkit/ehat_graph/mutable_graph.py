@@ -104,10 +104,6 @@ class MutableGraph(Generic[NodeT, EdgeT], EhatGraph[NodeT, EdgeT], ABC):
         return self._head_node_to_edges[head_node]
 
     @override
-    def edges_with_label(self, label: EhatGraphLabel) -> OrderedSet[EdgeT]:
-        return self._label_to_edges[label]
-
-    @override
     def successors(self, node: EhatGraphNode) -> OrderedSet[NodeT]:
         return self._node_to_successor_nodes[node]
 

@@ -35,8 +35,3 @@ def ehat_common_keys(dicts: Sequence[Mapping[KeyT, object]]) -> Set[KeyT]:
 
 
 OrderedKeyT = TypeVar("OrderedKeyT", bound=SupportsLessThan)
-
-
-def ehat_sort_by_key(mapping: Mapping[OrderedKeyT, ValueT]) -> dict[OrderedKeyT, ValueT]:
-    """Return the given mapping as a dict sorted by key."""
-    return {key: mapping[key] for key in sorted(mapping)}

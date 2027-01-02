@@ -67,7 +67,11 @@ class TimeSpineSource:
         # Sanity check: this should have been validated during manifest parsing.
         if not time_spine_sources:
             raise SemanticManifestConfigurationError(
-                "At least one time spine must be configured to use the semantic layer, but none were found."
+                "The manifest has no time spine, a table with one row for each day or finer step. Add one, like this:\n\n"
+                "project_configuration:\n"
+                "  time_spines:\n"
+                "    - node_relation: {schema_name: analytics, alias: days}\n"
+                "      primary_column: {name: date_day, time_granularity: day}"
             )
 
         return time_spine_sources
@@ -134,8 +138,8 @@ class TimeSpineSource:
         if len(compatible_time_spines_for_standard_grains) == 0:
             raise SemanticManifestConfigurationError(
                 f"This query requires a time spine with granularity {smallest_required_standard_grain.name} or smaller, which is not configured. "
-                f"The smallest available time spine granularity is {min(time_spine_sources).name}, which is too large."
-                "See documentation for how to configure a new time spine: https://docs.getdbt.com/docs/build/metricflow-time-spine"
+                f"The smallest available time spine granularity is {min(time_spine_sources).name}, which is too large. "
+                "Add a finer one under `time_spines` in `project_configuration`."
             )
 
         # If the standard grains can't be satisfied by the same time spines as the custom grains, add the largest compatible one.

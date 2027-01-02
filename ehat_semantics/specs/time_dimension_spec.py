@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Iterable, List, Optional, Sequence, Tuple, Union
 
 from ehat_semantics.aggregation_properties import AggregationState
 from ehat_semantics.naming.linkable_spec_name import StructuredLinkableSpecName
@@ -11,7 +11,6 @@ from ehat_semantics.specs.instance_spec import InstanceSpecVisitor
 from ehat_semantics.sql.sql_exprs import SqlWindowFunction
 from ehat_semantics.time.granularity import ExpandedTimeGranularity
 from ehat_semantics.toolkit.assert_one_arg import assert_exactly_one_arg_set
-from ehat_semantics.toolkit.cache.lru_cache import typed_lru_cache
 from ehat_semantics.toolkit.visitor import VisitorOutputT
 from typing_extensions import override
 
@@ -206,43 +205,6 @@ class TimeDimensionSpec(DimensionSpec):  # noqa: D101
             source_spec=self,
             exclude_fields=exclude_fields,
         )
-
-    @classmethod
-    @typed_lru_cache
-    def _get_compatible_grain_and_date_part(cls) -> Sequence[Tuple[ExpandedTimeGranularity, DatePart]]:
-        items = []
-        for date_part in DatePart:
-            for compatible_granularity in date_part.compatible_granularities:
-                items.append((ExpandedTimeGranularity.from_time_granularity(compatible_granularity), date_part))
-        return items
-
-    @classmethod
-    def generate_possible_specs_for_time_dimension(
-        cls,
-        time_dimension_reference: TimeDimensionReference,
-        entity_links: Tuple[EntityReference, ...],
-        custom_granularities: Mapping[str, ExpandedTimeGranularity],
-    ) -> List[TimeDimensionSpec]:
-        """Generate a list of time dimension specs with all combinations of granularity & date part."""
-        time_dimension_specs: List[TimeDimensionSpec] = []
-        granularities = [
-            ExpandedTimeGranularity.from_time_granularity(time_granularity) for time_granularity in TimeGranularity
-        ] + list(custom_granularities.values())
-        for time_granularity in granularities:
-            time_dimension_specs.append(
-                TimeDimensionSpec(
-                    element_name=time_dimension_reference.element_name,
-                    entity_links=entity_links,
-                    time_granularity=time_granularity,
-                )
-            )
-        for date_part in DatePart:
-            time_dimension_specs.append(
-                TimeDimensionSpec(
-                    element_name=time_dimension_reference.element_name, entity_links=entity_links, date_part=date_part
-                )
-            )
-        return time_dimension_specs
 
     @property
     def is_metric_time(self) -> bool:  # noqa: D102

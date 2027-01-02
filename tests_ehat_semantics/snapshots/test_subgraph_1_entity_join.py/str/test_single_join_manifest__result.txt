@@ -6,42 +6,6 @@ expectation_description:
   The single-join manifest has one model with the `listing` foreign entity and another model with the
   corresponding primary entity.
 ---
-dot_notation:
-  digraph {
-  	graph [name=MutableSemanticGraph]
-  	subgraph cluster_configured_entity {
-  		label=configured_entity
-  		"bookings_source.booking"
-  		"listings_source.listing"
-  	}
-  	subgraph cluster_bookings_source {
-  		label=bookings_source
-  		"JoinedModel(bookings_source)"
-  		"LocalModel(bookings_source)"
-  	}
-  	subgraph cluster_listings_source {
-  		label=listings_source
-  		"JoinedModel(listings_source)"
-  		"LocalModel(listings_source)"
-  	}
-  	subgraph cluster_time_dimension {
-  		label=time_dimension
-  		MetricTime
-  	}
-  	subgraph cluster_metric {
-  		label=metric
-  		"SimpleMetric(bookings)"
-  	}
-  	"bookings_source.booking" -> "JoinedModel(bookings_source)"
-  	"listings_source.listing" -> "JoinedModel(listings_source)"
-  	"LocalModel(bookings_source)" -> "bookings_source.booking"
-  	"LocalModel(listings_source)" -> "listings_source.listing"
-  	"SimpleMetric(bookings)" -> "LocalModel(bookings_source)"
-  	"SimpleMetric(bookings)" -> MetricTime
-  	"JoinedModel(bookings_source)" -> "listings_source.listing"
-  	"LocalModel(bookings_source)" -> "listings_source.listing"
-  }
-
 pretty_format:
   MutableSemanticGraph(
     nodes={

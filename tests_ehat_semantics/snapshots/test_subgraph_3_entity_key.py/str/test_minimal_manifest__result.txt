@@ -7,28 +7,6 @@ docstring:
 expectation_description:
   The graph should show an edge to the primary entity.
 ---
-dot_notation:
-  digraph {
-  	graph [name=MutableSemanticGraph]
-  	subgraph cluster_key {
-  		label=key
-  		"KeyAttribute(booking)"
-  	}
-  	subgraph cluster_configured_entity {
-  		label=configured_entity
-  		"bookings_source.booking"
-  	}
-  	subgraph cluster_bookings_source {
-  		label=bookings_source
-  		"JoinedModel(bookings_source)"
-  		"LocalModel(bookings_source)"
-  	}
-  	"JoinedModel(bookings_source)" -> "KeyAttribute(booking)"
-  	"LocalModel(bookings_source)" -> "KeyAttribute(booking)"
-  	"bookings_source.booking" -> "JoinedModel(bookings_source)"
-  	"LocalModel(bookings_source)" -> "bookings_source.booking"
-  }
-
 pretty_format:
   MutableSemanticGraph(
     nodes={KeyAttribute(booking), bookings_source.booking, JoinedModel(bookings_source), LocalModel(bookings_source)},

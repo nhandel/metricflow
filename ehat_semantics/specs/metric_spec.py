@@ -5,15 +5,12 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import Optional, Tuple
 
-from ehat_semantics.query.group_by_item.filter_spec_resolution.filter_location import WhereFilterLocation
 from ehat_semantics.specs.instance_spec import InstanceSpec, InstanceSpecVisitor
 from ehat_semantics.specs.time_window import TimeWindow
 from ehat_semantics.specs.where_filter.where_filter_spec import WhereFilterSpec
-from ehat_semantics.specs.where_filter.where_filter_spec_factory import WhereFilterSpecFactory
 from ehat_semantics.toolkit.dataclass_helpers import fast_frozen_dataclass
 from ehat_semantics.toolkit.visitor import VisitorOutputT
 
-from ehat_semantic_interfaces.protocols import MetricInput
 from ehat_semantic_interfaces.references import MetricReference
 from ehat_semantic_interfaces.type_enums import TimeGranularity
 
@@ -43,43 +40,6 @@ class MetricSpec(InstanceSpec):  # noqa: D101
             offset_to_grain=offset_to_grain,
         )
 
-    @staticmethod
-    def from_element_name(element_name: str) -> MetricSpec:  # noqa: D102
-        return MetricSpec.create(element_name=element_name)
-
-    @staticmethod
-    def create_from_input_metric(  # noqa: D102
-        metric_input: MetricInput,
-        filter_spec_factory: WhereFilterSpecFactory,
-        additional_filter_specs: Optional[Iterable[WhereFilterSpec]] = None,
-    ) -> MetricSpec:
-        filter_specs: list[WhereFilterSpec] = []
-        if metric_input.filter is not None:
-            filter_specs.extend(
-                filter_spec_factory.create_from_where_filter_intersection(
-                    filter_location=WhereFilterLocation.for_input_metric(
-                        metric_input.as_reference,
-                    ),
-                    filter_intersection=metric_input.filter,
-                )
-            )
-        if additional_filter_specs:
-            filter_specs.extend(additional_filter_specs)
-
-        return MetricSpec(
-            element_name=metric_input.name,
-            where_filter_specs=tuple(filter_specs),
-            alias=metric_input.alias,
-            offset_window=TimeWindow(
-                count=metric_input.offset_window.count, granularity=metric_input.offset_window.granularity
-            )
-            if metric_input.offset_window is not None
-            else None,
-            offset_to_grain=TimeGranularity(metric_input.offset_to_grain)
-            if metric_input.offset_to_grain is not None
-            else None,
-        )
-
     @property
     def dunder_name(self) -> str:  # noqa: D102
         return self.element_name
@@ -100,12 +60,6 @@ class MetricSpec(InstanceSpec):  # noqa: D101
     @property
     def has_time_offset(self) -> bool:  # noqa: D102
         return bool(self.offset_window or self.offset_to_grain)
-
-    def without_offset(self) -> MetricSpec:
-        """Represents the metric spec with any time offsets removed."""
-        return MetricSpec.create(
-            element_name=self.element_name, where_filter_specs=self.where_filter_specs, alias=self.alias
-        )
 
     def with_alias(self, alias: Optional[str]) -> MetricSpec:
         """Add the alias to the metric spec."""

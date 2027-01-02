@@ -69,9 +69,8 @@ class NoMatchingItemsForSimpleMetric(EhatQueryResolutionIssue):
             f"{self.query_resolution_path.last_item.ui_description}. Common issues are:\n",
             ehat_indent(
                 "* Incorrect names.\n"
-                "* No valid join paths exist from the measure to the group-by-item.\n"
-                "* There are multiple matching join paths.\n"
-                "  (disambiguation support is pending)."
+                "* No join path from the metric's table to the group-by item.\n"
+                "* There are multiple matching join paths and no declared default."
             ),
         ]
 

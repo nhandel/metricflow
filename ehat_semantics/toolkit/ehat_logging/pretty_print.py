@@ -33,7 +33,7 @@ def ehat_pformat(  # type: ignore
         DimensionSpec(element_name='country', entity_links=())
 
     Also, this simplifies the object representation in some cases (e.g. Enums) and provides options for a more compact
-    string. This is an improvement on pformat_big_objects() in dbt-semantic-interfaces to be more compact and easier
+    string. This is an improvement on pformat_big_objects() in ehat_semantic_interfaces to be more compact and easier
     to read.
 
     Args:

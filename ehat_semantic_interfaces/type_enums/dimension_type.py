@@ -8,7 +8,3 @@ class DimensionType(ExtendedEnum):
 
     CATEGORICAL = "categorical"
     TIME = "time"
-
-    def is_time_type(self) -> bool:
-        """Checks if this type of dimension is a time type."""
-        return self in [DimensionType.TIME]

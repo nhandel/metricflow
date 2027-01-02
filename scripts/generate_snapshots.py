@@ -1,33 +1,13 @@
 """Script to help generate test snapshots for all supported engines.
 
-Credentials are stored as a JSON string in an environment variable set via a shell command like:
+Credentials are stored as a JSON string in an environment variable, with one entry per engine you run:
 
 export EHAT_TEST_ENGINE_CREDENTIAL_SETS=$(cat <<EOF
 {
-    "bigquery": {
-        "engine_url": "bigquery://",
-        "engine_password": "..."
-    },
-    "databricks": {
-        "engine_url": "databricks://...",
-        "engine_password": "..."
-    },
-    "duckdb": {
-        "engine_url": null,
-        "engine_password": null
-    },
     "postgres": {
-        "engine_url": postgres://...",
+        "engine_url": "postgresql://...",
         "engine_password": "..."
-    },
-    "redshift": {
-        "engine_url": "redshift://...",
-        "engine_password": "..."
-    },
-    "snowflake": {
-        "engine_url": "snowflake://...",
-        "engine_password": "..."
-    },
+    }
 }
 EOF
 )
@@ -107,8 +87,10 @@ def _credential_set_from_json(credential_set_json: dict[str, object]) -> EhatTes
     )
 
 
-def parse_credential_sets(credential_sets_json_str: str) -> Sequence[EhatEngineConfiguration]:
-    """Parse the JSON credential config for all engines."""
+def parse_credential_sets(
+    credential_sets_json_str: str, selected_engine: Optional[str]
+) -> Sequence[EhatEngineConfiguration]:
+    """Parse the JSON credential config of the selected engine, or of every engine if none is selected."""
     credential_sets_json = cast(dict[str, dict[str, object]], json.loads(credential_sets_json_str))
 
     return tuple(
@@ -118,6 +100,7 @@ def parse_credential_sets(credential_sets_json_str: str) -> Sequence[EhatEngineC
             credential_set=_credential_set_from_json(credential_sets_json[engine]),
         )
         for engine, hatch_environment in ENGINE_NAME_TO_HATCH_ENVIRONMENT_NAME.items()
+        if selected_engine is None or engine == selected_engine
     )
 
 
@@ -213,7 +196,7 @@ def setup_logging() -> None:
     logging.basicConfig(level=logging.INFO, format=dev_format)
 
 
-def load_engine_configs() -> Sequence[EhatEngineConfiguration]:
+def load_engine_configs(selected_engine: Optional[str]) -> Sequence[EhatEngineConfiguration]:
     """Load test credential sets from the environment."""
     credential_sets_json_str = os.environ.get("EHAT_TEST_ENGINE_CREDENTIAL_SETS")
     if credential_sets_json_str is None:
@@ -222,16 +205,14 @@ def load_engine_configs() -> Sequence[EhatEngineConfiguration]:
             f"{__file__} for details on how to set it."
         )
 
-    return parse_credential_sets(credential_sets_json_str)
+    return parse_credential_sets(credential_sets_json_str, selected_engine)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> None:
     """Generate snapshots for all engines, or for the requested engine."""
     args = _parse_args(argv)
     setup_logging()
-    engine_configs = load_engine_configs()
-    if args.engine is not None:
-        engine_configs = tuple(engine_config for engine_config in engine_configs if engine_config.engine == args.engine)
+    engine_configs = load_engine_configs(args.engine)
     logger.info(f"Running tests in {EHAT_TEST_DIRECTORY} with the marker {SQL_ENGINE_SNAPSHOT_MARKER_NAME}")
     for engine_config in engine_configs:
         logger.info(f"Running tests for {engine_config.engine} with URL: {engine_config.credential_set.engine_url}")

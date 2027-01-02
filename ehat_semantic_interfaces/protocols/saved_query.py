@@ -79,5 +79,5 @@ class SavedQuery(Protocol):
     @property
     @abstractmethod
     def tags(self) -> Sequence[str]:
-        """List of tags to be used as part of resource selection in dbt."""
+        """Tags of the saved query."""
         pass

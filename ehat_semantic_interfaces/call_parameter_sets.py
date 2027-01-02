@@ -22,7 +22,7 @@ class DimensionCallParameterSet:
     entity_path: Tuple[EntityReference, ...]
     dimension_reference: DimensionReference
     descending: Optional[bool] = None
-    # TODO: MFS Jinja allows grain and date part in Dimension(...). Should we allow them here, too, for consistency?
+    # TODO: Filters accept .grain() and .date_part() after Dimension(...). Should we allow them here, too, for consistency?
 
 
 @dataclass(frozen=True)

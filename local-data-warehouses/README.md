@@ -24,7 +24,7 @@ to access the PostgreSQL instance.
 export EHAT_SQL_ENGINE_URL="postgresql://ehat@localhost:5432/ehat"
 export EHAT_SQL_ENGINE_PASSWORD="ehat"
 
-poetry run pytest tests/
+make test-postgres
 ```
 
 ## ClickHouse
@@ -33,8 +33,7 @@ ClickHouse support is **experimental**. Compiled SQL carries `SETTINGS join_use_
 so unmatched outer-join cells are SQL NULL rather than ClickHouse's type defaults (`0`, `''`).
 A total without a group checks `COUNT(*) > 0`, so it is NULL over no rows, as in other engines. To keep such totals fast,
 include `COUNT(*)` in projections.
-`FINAL` for ReplacingMergeTree tables is not emitted, and the engine is not wired into the
-hosted Semantic Layer. Every pull request runs the tests on ClickHouse.
+`FINAL` for ReplacingMergeTree tables is not emitted. Every pull request runs the tests on ClickHouse.
 
 We assume that you have Docker installed in your environment.
 

@@ -108,10 +108,6 @@ class SemanticModelElementReference(ModelReference):
     def semantic_model_reference(self) -> SemanticModelReference:  # noqa: D102
         return SemanticModelReference(self.semantic_model_name)
 
-    def is_from(self, ref: SemanticModelReference) -> bool:
-        """Returns true if this reference is from the same semantic model as the supplied reference."""
-        return self.semantic_model_name == ref.semantic_model_name
-
 
 @dataclass(frozen=True, order=True)
 class MetricModelReference(ModelReference):

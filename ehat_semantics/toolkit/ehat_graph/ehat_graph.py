@@ -10,7 +10,7 @@ from abc import ABC, abstractmethod
 from functools import cached_property
 from typing import ClassVar, Generic, Optional, TypeVar
 
-from ehat_semantics.toolkit.collections.ordered_set import FrozenOrderedSet, MutableOrderedSet, OrderedSet
+from ehat_semantics.toolkit.collections.ordered_set import FrozenOrderedSet, OrderedSet
 from ehat_semantics.toolkit.dataclass_helpers import fast_frozen_dataclass
 from ehat_semantics.toolkit.ehat_graph.comparable import Comparable
 from ehat_semantics.toolkit.ehat_graph.formatting.dot_attributes import (
@@ -33,7 +33,6 @@ from ehat_semantics.toolkit.ehat_logging.pretty_formatter import (
     EhatPrettyFormatter,
     PrettyFormatContext,
 )
-from ehat_semantics.toolkit.ehat_type_aliases import Pair
 from typing_extensions import Self, override
 
 logger = logging.getLogger(__name__)
@@ -98,11 +97,6 @@ class EhatGraphEdge(EhatGraphElement, EhatPrettyFormattable, Comparable, Generic
 
     tail_node: NodeT_co
     head_node: NodeT_co
-
-    @cached_property
-    def node_pair(self) -> Pair[NodeT_co, NodeT_co]:
-        """Return a tuple of the head node and the tail node."""
-        return (self.tail_node, self.head_node)
 
     @property
     @abstractmethod
@@ -198,11 +192,6 @@ class EhatGraph(EhatPrettyFormattable, Generic[NodeT_co, EdgeT_co], ABC):
         """Returns edges with the given head node."""
         raise NotImplementedError()
 
-    @abstractmethod
-    def edges_with_label(self, label: EhatGraphLabel) -> OrderedSet[EdgeT_co]:
-        """Return the set of edges in a graph that have the given label."""
-        raise NotImplementedError()
-
     def format(self, formatter: EhatGraphFormatter = PrettyFormatGraphFormatter()) -> str:
         """Return a representation of this graph using the given formatter."""
         return formatter.format_graph(self)
@@ -245,18 +234,6 @@ class EhatGraph(EhatPrettyFormattable, Generic[NodeT_co, EdgeT_co], ABC):
     @abstractmethod
     def inverse(self) -> Self:  # noqa: D102
         raise NotImplementedError()
-
-    def adjacent_edges(self, selected_nodes: OrderedSet[NodeT_co]) -> OrderedSet[EdgeT_co]:
-        """Return the edges that have an end point in the selected nodes."""
-        subgraph_edges = MutableOrderedSet[EdgeT_co]()
-        for node in selected_nodes:
-            for edge in self.edges_with_tail_node(node):
-                if edge.head_node in selected_nodes:
-                    subgraph_edges.add(edge)
-            for edge in self.edges_with_head_node(node):
-                if edge.tail_node in selected_nodes:
-                    subgraph_edges.add(edge)
-        return subgraph_edges
 
     def as_dot_graph(self, include_graphical_attributes: bool) -> DotGraphAttributeSet:
         """Return the attributes that should be used when creating a representation of this graph in DOT.

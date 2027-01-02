@@ -450,7 +450,7 @@ def test_simple_metrics_expr_for_count_aggregation(  # noqa: D103
             "Metric 'metric_with_percentile_value_but_wrong_agg_type' with aggregation 'sum' "
             "uses agg_params (percentile) only relevant to Percentile metrics.",
         ),
-        # TODO SL-4116: Figure out if 'agg' actually should be optional or if it is
+        # TODO: Figure out if 'agg' actually should be optional or if it is
         # required, and then either update the structs or add tests, as appropriate.
     ],
 )

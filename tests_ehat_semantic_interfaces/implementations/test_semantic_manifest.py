@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from importlib_metadata import version
+from importlib.metadata import version
 
 from ehat_semantic_interfaces.implementations.semantic_manifest import (
     PydanticSemanticManifest,

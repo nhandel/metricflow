@@ -6,37 +6,6 @@ expectation_description:
   The semantic manifest has a minimum grain of `quarter`, so there should only be attribute nodes applicable
   for that grain.
 ---
-dot_notation:
-  digraph {
-  	graph [name=MutableSemanticGraph]
-  	subgraph cluster_time {
-  		label=time
-  		"TimeAttribute(custom_year)"
-  		"TimeAttribute(extract_quarter)"
-  		"TimeAttribute(extract_year)"
-  		"TimeAttribute(quarter)"
-  		"TimeAttribute(year)"
-  		TimeEntity
-  	}
-  	subgraph cluster_bookings_source {
-  		label=bookings_source
-  		"JoinedModel(bookings_source)"
-  	}
-  	subgraph cluster_time_dimension {
-  		label=time_dimension
-  		MetricTime
-  		"TimeDimension(booking_time)"
-  	}
-  	TimeEntity -> "TimeAttribute(custom_year)"
-  	TimeEntity -> "TimeAttribute(extract_quarter)"
-  	TimeEntity -> "TimeAttribute(extract_year)"
-  	TimeEntity -> "TimeAttribute(quarter)"
-  	TimeEntity -> "TimeAttribute(year)"
-  	"JoinedModel(bookings_source)" -> "TimeDimension(booking_time)"
-  	MetricTime -> TimeEntity
-  	"TimeDimension(booking_time)" -> TimeEntity
-  }
-
 pretty_format:
   MutableSemanticGraph(
     nodes={

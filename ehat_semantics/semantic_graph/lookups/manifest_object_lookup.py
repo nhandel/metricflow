@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 
 class ManifestObjectLookup(AttributePrettyFormattable):
-    """Helps retrieve semantic-manifest objects (i.e. ones from `dbt-semantic-interfaces`).
+    """Helps retrieve semantic-manifest objects (i.e. ones from `ehat_semantic_interfaces`).
 
     These streamlined / minimal lookups were added to use for initializing the semantic graph as the current lookup
     classes have significant initialization times relative to initialization time of the semantic-graph-based resolver.

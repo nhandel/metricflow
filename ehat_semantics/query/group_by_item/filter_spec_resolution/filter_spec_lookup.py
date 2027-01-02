@@ -58,10 +58,6 @@ class FilterSpecResolutionLookUp(Mergeable):
             resolution for resolution in self.spec_resolutions if resolution.lookup_key == resolved_spec_lookup_key
         )
 
-    def spec_resolution_exists(self, resolved_spec_lookup_key: ResolvedSpecLookUpKey) -> bool:
-        """Returns true if a resolution exists for the given key."""
-        return len(self.get_spec_resolutions(resolved_spec_lookup_key)) > 0
-
     def _checked_resolution(self, resolved_spec_lookup_key: ResolvedSpecLookUpKey) -> FilterSpecResolution:
         """Helper to get just the resolution so we can access different properties on it."""
         resolutions = self.get_spec_resolutions(resolved_spec_lookup_key)

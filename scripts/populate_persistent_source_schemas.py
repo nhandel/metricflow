@@ -66,11 +66,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     """Populate persistent source schemas for all relevant engines, or for the requested engine."""
     config = _parse_args(argv)
     setup_logging()
-    engine_configs = load_engine_configs()
-    if config.engine is not None:
-        engine_configs = tuple(
-            engine_config for engine_config in engine_configs if engine_config.engine == config.engine
-        )
+    engine_configs = load_engine_configs(config.engine)
     for engine_config in engine_configs:
         logger.info(
             f"Populating persistent source schema for {engine_config.engine} with URL: "

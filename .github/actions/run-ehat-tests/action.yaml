@@ -44,15 +44,6 @@ runs:
       python-version: "${{ inputs.python-version }}"
       hatch-environment-cache-config-json: "${{ inputs.hatch-environment-cache-config-json }}"
 
-  - name: Install graphviz
-    shell: bash
-    run: >
-      sudo apt-get update && sudo apt-get install -y graphviz
-
-  - name: Register `graphviz` plug-ins
-    shell: bash
-    run: "sudo dot -c"
-
   - name: Run Tests w/ Python ${{ inputs.python-version }}
     shell: bash
     run: >
@@ -63,4 +54,3 @@ runs:
     env:
       EHAT_SQL_ENGINE_URL: ${{ inputs.ehat_sql_engine_url }}
       EHAT_SQL_ENGINE_PASSWORD: ${{ inputs.ehat_sql_engine_password }}
-      EHAT_CLIENT_EMAIL: ci-tester@gmail.com

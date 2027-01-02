@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 class SemanticModelId(Singleton, EhatPrettyFormattable, Comparable):
     """Singleton replacement for `SemanticModelReference`.
 
-    This is used as `SemanticModelReference` is defined in `dbt-semantic-interfaces` and is difficult to change. This
+    This is used as `SemanticModelReference` is defined in `ehat_semantic_interfaces` and is difficult to change. This
     may be replaced once that's done.
     """
 
