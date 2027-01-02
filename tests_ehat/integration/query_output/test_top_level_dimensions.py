@@ -1076,3 +1076,66 @@ def test_units_of_dates(
     revenue = {float(str(value)): float(str(amount)) for value, amount in rows}
     if revenue != expected_revenue:
         pytest.fail(f"Expected {expected_revenue}, got {rows}")
+
+
+def _create_engine_with_entity(
+    it_helpers: IntegrationTestHelpers, entity_name: str, entity_expr: str, input_names: str, expr: str
+) -> EhatEngine:
+    """Return an engine with another entity in the orders, and with this `expr` for `order__level_copy`."""
+    key = "    - {name: order, type: primary, expr: order_id}\n"
+    status = "    - {name: written_kind, type: categorical}\n"
+    return _create_engine(
+        it_helpers,
+        _MANIFEST_YAML.replace(key, f'{key}    - {{name: {entity_name}, type: foreign, expr: "{entity_expr}"}}\n')
+        .replace(status, f"{status}    - {{name: first_day, type: categorical, expr: ordered_at}}\n")
+        .replace("  dimensions: [level]\n  expr: level\n", f'  dimensions: [{input_names}]\n  expr: "{expr}"\n'),
+    )
+
+
+def test_entity_with_the_name_of_a_function(engine: EhatEngine, it_helpers: IntegrationTestHelpers) -> None:
+    """`CURRENT_DATE` is the date of today, also if the query has an entity with that name."""
+    sql_client = it_helpers.sql_client
+    if sql_client.sql_engine_type is SqlEngine.CLICKHOUSE:
+        pytest.skip("It needs parentheses there, so it can't be a column.")
+    other_engine = _create_engine_with_entity(
+        it_helpers, "current_date", "customer_id", "status", "CONCAT(status, CAST(CURRENT_DATE AS VARCHAR))"
+    )
+    ((today,),) = sql_client.query("SELECT CAST(CURRENT_DATE AS VARCHAR)").rows
+    open_today, closed_today = f"open{today}", f"closed{today}"
+    for group_by_names, expected_rows in (
+        (("order__level_copy",), ((open_today, 30), (closed_today, 200), (today, 80))),
+        (
+            ("current_date", "order__level_copy"),
+            (("c1", open_today, 30), ("c2", closed_today, 40), ("c2", today, 80), ("c3", closed_today, 160)),
+        ),
+    ):
+        _check_rows(other_engine, sql_client, ("revenue",), (), expected_rows, group_by_names)
+
+
+def test_entity_with_the_name_of_a_unit(engine: EhatEngine, it_helpers: IntegrationTestHelpers) -> None:
+    """The unit is the same if the query has an entity with that name, and its values would be wrong units."""
+    sql_client = it_helpers.sql_client
+    if sql_client.sql_engine_type is not SqlEngine.CLICKHOUSE:
+        pytest.skip("The unit has to be a text there.")
+    expr = "DATEDIFF(day, TIMESTAMP '2020-01-01', first_day)"
+    other_engine = _create_engine_with_entity(it_helpers, "day", "customer_id", "first_day", expr)
+    assert sorted(
+        tuple(map(str, row))
+        for row in _get_rows(other_engine, it_helpers, ("revenue",), ("day", "order__level_copy"), ())
+    ) == [("c1", "0", "10"), ("c1", "1", "20"), ("c2", "1", "40"), ("c2", "2", "80"), ("c3", "2", "160")]
+
+
+@pytest.mark.parametrize("group_by_names", (("order__level_copy",), ("mm", "order__level_copy")))
+def test_unit_that_needs_quotes(
+    engine: EhatEngine, it_helpers: IntegrationTestHelpers, group_by_names: Sequence[str]
+) -> None:
+    """If a warehouse doesn't know the unit without quotes, that's an error, and the entity `mm` isn't used instead."""
+    if it_helpers.sql_client.sql_engine_type is SqlEngine.CLICKHOUSE:
+        pytest.skip("The message is a different one.")
+    other_engine = _create_engine_with_entity(it_helpers, "mm", "'day'", "first_day", "DATE_TRUNC(mm, first_day)")
+    for level in (SqlOptimizationLevel.O0, SqlOptimizationLevel.O5):
+        request = EhatQueryRequest.create(
+            metric_names=("revenue",), group_by_names=group_by_names, sql_optimization_level=level
+        )
+        with pytest.raises(Exception, match='column "mm"'):
+            it_helpers.sql_client.query(other_engine.explain(request).sql_statement.sql)

@@ -737,3 +737,38 @@ def test_rendered_join(engine: EhatEngine, renderer: DefaultSqlPlanRenderer, lev
             pytest.fail(f"Expected {text} in\n{sql}")
     if re.search(r"ON \w+\.customer(_id)? = \w+\.customer\b", sql) is None:
         pytest.fail(f"Expected a join by the customer in\n{sql}")
+
+
+@pytest.mark.parametrize(
+    "metric_names, group_by_names",
+    (
+        (("orders",), ("current_date__dated_revenue",)),
+        # Here, the query has the key itself as well.
+        (("orders",), ("current_date", "current_date__dated_revenue")),
+    ),
+)
+def test_entity_with_the_name_of_a_function(
+    engine: EhatEngine, it_helpers: IntegrationTestHelpers, metric_names: Sequence[str], group_by_names: Sequence[str]
+) -> None:
+    """`CURRENT_DATE` is the date of today, also if that's the name of the key that the metric is joined by."""
+    sql_client = it_helpers.sql_client
+    if sql_client.sql_engine_type is SqlEngine.CLICKHOUSE:
+        pytest.skip("It needs parentheses there, so it can't be a column.")
+    store = "    - {name: store, type: foreign, expr: store_id}\n"
+    dimension_yaml = """---
+dimension:
+  name: dated_revenue
+  entity: current_date
+  type: categorical
+  metrics: [orders]
+  expr: "CONCAT(CAST(orders AS VARCHAR), ' ', CAST(CURRENT_DATE AS VARCHAR))"
+"""
+    other_engine = _create_engine(
+        it_helpers,
+        _MANIFEST_YAML.replace(store, f"{store}    - {{name: current_date, type: foreign, expr: store_id}}\n")
+        + dimension_yaml,
+    )
+    ((today,),) = sql_client.query("SELECT CAST(CURRENT_DATE AS VARCHAR)").rows
+    store_rows = (("s1", f"2 {today}", 2), ("s2", f"2 {today}", 2), ("s3", f"1 {today}", 1))
+    expected_rows = store_rows if "current_date" in group_by_names else ((f"2 {today}", 4), (f"1 {today}", 1))
+    _check_rows(other_engine, sql_client, metric_names, (), expected_rows, group_by_names)

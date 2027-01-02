@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import re
 from collections import OrderedDict, defaultdict
 from dataclasses import replace
 from typing import Dict, List, Mapping, Optional, Sequence, Set, Tuple
@@ -2554,7 +2555,7 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
         )
 
     def visit_calculate_dimension_node(self, node: CalculateDimensionNode) -> SqlDataSet:
-        """Calculates the value from columns that have the names in the expression, and nothing else has one of those.
+        """Calculates the value from columns that have the names in the expression, and nothing else has one of its words.
 
         e.g. for `order__order_kind`, if the rows have an item with a `status` as well:
 
@@ -2594,11 +2595,13 @@ class DataflowNodeToSqlSubqueryVisitor(DataflowPlanNodeVisitor[SqlDataSet]):
         parent_data_set = self.get_output_data_set(node.parent_node)
         parent_select_node = parent_data_set.checked_sql_select_node
         input_names = tuple(spec.element_name for spec in (*calculation.input_specs, *calculation.metric_specs))
-        # Names without quotes aren't case-sensitive in most warehouses.
+        # All words of the expression, as a warehouse could read any of them as a column, e.g. the unit in
+        # `DATE_TRUNC(mm, signup)`. Names without quotes aren't case-sensitive in most warehouses.
+        words = frozenset(re.findall(r"\w+", calculation.expr.lower()))
         other_names = {
             column.column_alias: f"ehat__other_{column.column_alias}"
             for column in parent_select_node.select_columns
-            if column.column_alias.lower() in input_names
+            if column.column_alias.lower() in words.union(input_names)
         }
 
         parent_alias = self._next_unique_table_alias()

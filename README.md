@@ -268,7 +268,8 @@ column has to be a dimension before `expr` can use it. Then `order__order_kind` 
 - An input with values that are valid for a period needs a metric in the query, as its date says which value to use.
 - `expr` can use functions that return one value for one row, also with the unit of a date, such as `DATE_TRUNC(signup, MONTH)`
   on BigQuery. Aggregations, window functions, functions that return many rows such as `unnest`, and `COLUMNS` and `IDENTIFIER`
-  are errors when the manifest is checked. So are subqueries, names that aren't listed, and a table in front of a name.
+  are errors when the manifest is checked. So are subqueries, a table in front of a name, and a name that isn't listed, unless
+  it can be the unit of a date. The check only sees what the SQL parser sees, so the warehouse can still refuse an `expr`.
 - The name has to be new for the entity. It can't be the name of another entity or a role either, as `order__customer` can
   already be the key of the customer.
 - In a row without an order, the value is NULL. An order without tags has the `tag_count_group` `'0'`. An item with an order that

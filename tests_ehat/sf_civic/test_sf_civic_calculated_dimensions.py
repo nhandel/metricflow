@@ -14,6 +14,7 @@ from ehat.compiler_models import ChangedDates, EhatQueryError
 from ehat.engine.ehat_engine import EhatEngine, EhatQueryRequest
 from ehat.protocols.sql_client import SqlClient, SqlEngine
 from ehat_semantic_interfaces.implementations.elements.dimension import PydanticDimension
+from ehat_semantic_interfaces.implementations.elements.entity import PydanticEntity
 from ehat_semantic_interfaces.implementations.elements.measure import PydanticMeasure
 from ehat_semantic_interfaces.implementations.filters.where_filter import (
     PydanticWhereFilter,
@@ -590,6 +591,31 @@ def test_table_of_an_input_adds_no_rows(
     manifest.dimensions = [*manifest.dimensions, PydanticTopLevelDimension.parse_obj(definition)]
     sql = EhatCompiler(manifest, SqlEngine.DUCKDB).compile((), ("metered_area", "metered_area__label")).sql
     assert sorted(ddl_sql_client.query(sql).rows) == [("castro", "Castro: IPS"), ("mission", "Mission: MacKay")]
+
+
+def test_entity_with_the_name_of_a_function(
+    ddl_sql_client: SqlClient, sf_civic_engine: EhatEngine, sf_civic_manifest: PydanticSemanticManifest
+) -> None:
+    """The label has the date of today, and not the tenant from the entity `current_date`."""
+    manifest = sf_civic_manifest.copy(deep=True)
+    (permits,) = (model for model in manifest.semantic_models if model.name == "building_permits")
+    entity = {"name": "current_date", "type": "foreign", "expr": "tenant_id"}
+    permits.entities = [*permits.entities, PydanticEntity.parse_obj(entity)]
+    definition = {
+        "name": "label",
+        "entity": "permit",
+        "type": "categorical",
+        "dimensions": ["permit_status"],
+        "expr": "CONCAT(permit_status, ' ', CAST(CURRENT_DATE AS VARCHAR))",
+    }
+    manifest.dimensions = [*manifest.dimensions, PydanticTopLevelDimension.parse_obj(definition)]
+    sql = EhatCompiler(manifest, SqlEngine.DUCKDB).compile(("permits_filed",), ("current_date", "permit__label")).sql
+    ((today,),) = ddl_sql_client.query("SELECT CAST(CURRENT_DATE AS VARCHAR)").rows
+    assert sorted(ddl_sql_client.query(sql).rows) == [
+        ("tenant_central", f"filed {today}", 1),
+        ("tenant_central", f"issued {today}", 1),
+        ("tenant_south", f"issued {today}", 3),
+    ]
 
 
 def test_measures_of_dimensions_are_not_listed(
