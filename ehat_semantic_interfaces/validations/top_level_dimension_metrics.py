@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from ehat_semantic_interfaces.entity_joins import MAX_JOIN_HOPS
-from ehat_semantic_interfaces.join_paths import JoinPathLookup, JoinPlace
+from ehat_semantic_interfaces.join_paths import JoinPathLookup, JoinPathSplit, JoinPlace
 from ehat_semantic_interfaces.naming.keywords import DUNDER
 from ehat_semantic_interfaces.protocols import Metric, MetricInput, SemanticManifest, TopLevelDimension
 from ehat_semantic_interfaces.protocols.where_filter import WhereFilterIntersection
@@ -145,19 +145,45 @@ class MetricInputChecker:
             place = JoinPlace((aggregation_params.semantic_model,))
             if self._join_path_lookup.find_path(place, entity_name, metric.default_paths) is not None:
                 continue
-            steps = sorted(self._join_path_lookup.find_steps(place).get(entity_name, ()))
+            split = self._join_path_lookup.find_split(place, entity_name, metric.default_paths)
             used_by = f", which `{metric_name}` uses," if name != metric_name else ""
-            if len(steps) == 0:
+            if split is None:
                 yield (
-                    f"There is no path from `{name}`{used_by} to `{entity_name}`. Its semantic model "
-                    f"`{aggregation_params.semantic_model}` has no such entity, and there is none after {MAX_JOIN_HOPS} joins."
+                    f"There is no path from `{name}`{used_by} to `{entity_name}` in {MAX_JOIN_HOPS} joins. Its semantic model "
+                    f"is `{aggregation_params.semantic_model}`."
                 )
             else:
                 yield (
-                    f"`{name}`{used_by} has no default path to `{entity_name}`. Possible paths start with "
-                    f"{', '.join(f'`{step}`' for step in steps)}. Choose one with `default_path_to` in the semantic model "
-                    f"`{aggregation_params.semantic_model}`, or with `default_paths` in the metric."
+                    f"`{name}`{used_by} has no default path to `{entity_name}`. "
+                    f"{self._describe_default(entity_name, split)}"
                 )
+
+    def _describe_default(self, entity_name: str, split: JoinPathSplit) -> str:
+        """Say what to add to get a default path. `DefaultPathRule` has to accept each of the choices."""
+        models = self._join_path_lookup.get_models(split.place)
+        names_without_default = [f"`{model.name}`" for model in models if entity_name in model.no_default_path_to]
+        if names_without_default and len(split.entity_names) == 0:
+            choices = " or ".join(f"`default_paths: {{{entity_name}: {step}}}`" for step in split.possible_steps)
+            return (
+                f"Semantic model {names_without_default[0]} has it in `no_default_path_to`, so choose one for the metric: "
+                f"{choices}."
+            )
+        choices = " or ".join(
+            f"`{entity.reference.element_name}` in semantic model `{model.name}`"
+            for model, entity in self._join_path_lookup.get_entities(split.place)
+            if entity.reference.element_name in split.possible_steps
+        )
+        previous_names = ", ".join(f"`{name}`" for name in split.entity_names)
+        return (
+            (f"It isn't clear how to go on after {previous_names}. " if previous_names else "")
+            + f"Add `default_path_to: [{entity_name}]` to {choices}"
+            + (
+                f", and remove `{entity_name}` from `no_default_path_to` in {', '.join(names_without_default)}"
+                if names_without_default
+                else ""
+            )
+            + "."
+        )
 
     def _get_used(self, definition: _Definition) -> Sequence[_Definition]:
         """Return the metrics and top-level dimensions that the definition uses itself."""
@@ -217,16 +243,6 @@ class MetricInputChecker:
 
     @classmethod
     def _get_filters(cls, metric: Metric) -> Sequence[WhereFilterIntersection]:
-        conversion_params = metric.type_params.conversion_type_params
-        # Before the manifest is transformed, a metric can have a measure with a filter.
-        measures = (
-            metric.type_params.measure,
-            conversion_params.base_measure if conversion_params is not None else None,
-            conversion_params.conversion_measure if conversion_params is not None else None,
-        )
-        filters = (
-            metric.filter,
-            *(metric_input.filter for metric_input in cls._get_metric_inputs(metric)),
-            *(measure.filter for measure in measures if measure is not None),
-        )
+        """Return the filters in the definition. Those of measures are in metrics after the manifest is transformed."""
+        filters = (metric.filter, *(metric_input.filter for metric_input in cls._get_metric_inputs(metric)))
         return tuple(metric_filter for metric_filter in filters if metric_filter is not None)

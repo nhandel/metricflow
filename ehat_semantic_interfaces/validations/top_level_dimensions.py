@@ -152,6 +152,9 @@ class _TopLevelDimensionChecker:
                     else ""
                 )
                 yield f"There is no metric `{input_name}`.{hint}"
+            elif input_name == entity_name:
+                # Its value is from a query of the metric by the entity, which would have two columns with that name.
+                yield f"The metric `{input_name}` has the name of the entity. Use a different name for the metric."
         for input_name in dict.fromkeys(input_names):
             if not is_name_of_column(input_name):
                 yield (

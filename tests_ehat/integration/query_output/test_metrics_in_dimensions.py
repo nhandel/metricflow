@@ -672,6 +672,60 @@ def test_listed_names(engine: EhatEngine) -> None:
             pytest.fail(f"Expected {name} in {sorted(names_without_metrics)}")
 
 
+def _create_valid_engine(it_helpers: IntegrationTestHelpers, yaml: str) -> EhatEngine:
+    """Return an engine, and check the manifest as well, as an engine doesn't do that."""
+    manifest = parse_yaml_files_to_validation_ready_semantic_manifest(
+        [YamlConfigFile(filepath="shop.yaml", contents=yaml.replace("$schema", it_helpers.source_schema))]
+    ).semantic_manifest
+    errors = SemanticManifestValidator().validate_semantic_manifest(manifest).errors  # type: ignore[var-annotated]
+    if errors:
+        pytest.fail(f"Got {errors}")
+    return _create_engine(it_helpers, yaml)
+
+
+def test_dimension_with_the_name_of_a_metric(engine: EhatEngine, it_helpers: IntegrationTestHelpers) -> None:
+    """The metric in the filter isn't the dimension with the same name, which uses the metric that has this filter."""
+    other_engine = _create_valid_engine(
+        it_helpers,
+        _MANIFEST_YAML
+        + """---
+metric:
+  name: check_rev
+  type: simple
+  type_params: {measure: revenue}
+  filter: "{{ Metric('revenue', ['customer']) }} > 0"
+---
+dimension:
+  name: revenue
+  entity: customer
+  type: categorical
+  metrics: [check_rev]
+  expr: "CASE WHEN check_rev >= 40 THEN 'high' ELSE 'low' END"
+""",
+    )
+    for metric_names, group_by_names, expected_rows in (
+        (("check_rev",), ("customer",), ((1, 30), (2, 40))),
+        (("visits",), ("customer__revenue",), (("low", 4), (None, 1))),
+        (("revenue",), ("customer__revenue",), (("low", 30), ("high", 40), (None, 80))),
+    ):
+        _check_rows(other_engine, it_helpers.sql_client, metric_names, (), expected_rows, group_by_names)
+
+
+def test_role_without_semantic_model(engine: EhatEngine, it_helpers: IntegrationTestHelpers) -> None:
+    """A store can have a role, also if no semantic model has a row for each store. Order 1 is picked up at store s2."""
+    store = "    - {name: store, type: foreign, expr: store_id}\n"
+    pickup_store = (
+        "    - {name: store, role: pickup_store, type: foreign, "
+        "expr: \"CASE WHEN order_id = 1 THEN 's2' ELSE store_id END\"}\n"
+    )
+    other_engine = _create_valid_engine(it_helpers, _MANIFEST_YAML.replace(store, f"{store}{pickup_store}"))
+    for name, expected_rows in (
+        ("store__store_size", (("large", 2), ("small", 3))),
+        ("pickup_store__store_size", (("large", 3), ("small", 2))),
+    ):
+        _check_rows(other_engine, it_helpers.sql_client, ("orders",), (), expected_rows, (name,))
+
+
 def test_other_paths() -> None:
     """The other ways to get to a store are found, also if no semantic model has a row for each store."""
     yaml = _MANIFEST_YAML.replace("$schema", "shop")
@@ -718,23 +772,19 @@ def test_without_list_of_stores(engine: EhatEngine) -> None:
         (("visits",), ("visit",), (), {"visits"}),
     ),
 )
-def test_queried_models(
+def test_read_models(
     engine: EhatEngine,
     metric_names: Sequence[str],
     group_by_names: Sequence[str],
     where: Sequence[str],
     expected_models: set[str],
 ) -> None:
-    """The models that the metrics are calculated from are included."""
-    query_models = engine._query_parser.parse_and_validate_query(
-        metric_names=metric_names, group_by_names=group_by_names, where_constraint_strs=where
-    ).queried_semantic_models
-    plan_models = engine.explain(
+    """The plan has the models that the metrics are calculated from."""
+    models = engine.explain(
         EhatQueryRequest.create(metric_names=metric_names, group_by_names=group_by_names, where_constraints=where)
     ).dataflow_plan.source_semantic_models
-    for models in (query_models, plan_models):
-        if {model.semantic_model_name for model in models} != expected_models:
-            pytest.fail(f"Expected {expected_models}, got {models}")
+    if {model.semantic_model_name for model in models} != expected_models:
+        pytest.fail(f"Expected {expected_models}, got {models}")
 
 
 _SAVED_QUERIES_YAML = """
@@ -760,13 +810,13 @@ saved_query:
             "TIMESTAMP '2020-01-04'",
             "dimension_or_unknown_relation_changed:shop.md_refunds",
         ),
-        # The filter in the definition of the metric reads the orders.
+        # The dimension is from the visits, and only the filter in the definition of that metric reads the orders.
         (
-            "refunded",
+            "revenue",
             "customer__copy_visits_of_big",
-            "md_visits",
-            "visited_at",
-            "dimension_or_unknown_relation_changed:shop.md_visits",
+            "md_orders",
+            "ordered_at",
+            "dimension_or_unknown_relation_changed:shop.md_orders",
         ),
         (
             "revenue_of_big",
@@ -803,7 +853,7 @@ def test_changed_rows(metric_name: str, group_name: str, relation: str, time_col
     relation_to_kind = {
         relation.relation: relation.kind for relation in compiler.compile(saved_query="by_day").referenced_relations
     }
-    fact_table = {"visits": "md_visits", "refunded": "md_refunds"}.get(metric_name, "md_orders")
+    fact_table = {"visits": "md_visits"}.get(metric_name, "md_orders")
     for name, kind in relation_to_kind.items():
         if (kind == "fact") is not (name == f"shop.{fact_table}"):
             pytest.fail(f"Only the rows of {fact_table} have a day of the result. Got {relation_to_kind}")

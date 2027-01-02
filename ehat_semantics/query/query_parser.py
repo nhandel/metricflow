@@ -27,11 +27,7 @@ from ehat_semantics.query.group_by_item.resolution_dag.dag import GroupByItemRes
 from ehat_semantics.query.issues.issues_base import EhatQueryResolutionIssueSet
 from ehat_semantics.query.issues.parsing.string_input_parsing_issue import StringInputParsingIssue
 from ehat_semantics.query.other_paths import OtherPaths
-from ehat_semantics.query.query_resolution import (
-    EhatQueryResolution,
-    InputToIssueSetMapping,
-    InputToIssueSetMappingItem,
-)
+from ehat_semantics.query.query_resolution import InputToIssueSetMapping, InputToIssueSetMappingItem
 from ehat_semantics.query.query_resolver import EhatQueryResolver
 from ehat_semantics.query.resolver_inputs.base_resolver_inputs import EhatQueryResolverInput
 from ehat_semantics.query.resolver_inputs.query_resolver_inputs import (
@@ -686,39 +682,15 @@ class EhatQueryParser:
 
             return ParseQueryResult(
                 query_spec=query_spec.with_time_range_constraint(time_constraint),
-                queried_semantic_models=self._find_queried_models(query_resolution),
+                queried_semantic_models=query_resolution.queried_semantic_models,
                 other_paths=query_resolution.other_paths,
             )
 
         return ParseQueryResult(
             query_spec=query_spec,
-            queried_semantic_models=self._find_queried_models(query_resolution),
+            queried_semantic_models=query_resolution.queried_semantic_models,
             other_paths=query_resolution.other_paths,
         )
-
-    def _find_queried_models(self, query_resolution: EhatQueryResolution) -> Tuple[SemanticModelReference, ...]:
-        """Return the models that the query reads, including the ones for the metrics of its top-level dimensions."""
-        query_spec = query_resolution.checked_query_spec
-        filter_specs = (
-            resolution.resolved_spec.spec
-            for resolution in query_spec.filter_spec_resolution_lookup.spec_resolutions
-            if resolution.resolved_spec is not None
-        )
-        entity_and_metric_names = dict.fromkeys(
-            (dimension.entity, metric_name)
-            for spec in (*query_spec.linkable_specs.as_tuple, *filter_specs)
-            if (dimension := self._manifest_lookup.top_level_dimension_lookup.find_for_spec(spec)) is not None
-            for metric_name in dimension.metrics
-        )
-        models = set(query_resolution.queried_semantic_models)
-        for entity_name, metric_name in entity_and_metric_names:
-            # A filter in the definition of the metric can have such a dimension as well.
-            models.update(
-                self.parse_and_validate_query(
-                    metrics=(MetricParameter(metric_name),), group_by=(DimensionOrEntityParameter(entity_name),)
-                ).queried_semantic_models
-            )
-        return tuple(sorted(models))
 
     def build_query_spec_for_group_by_metric_source_node(
         self, group_by_metric_spec: GroupByMetricSpec

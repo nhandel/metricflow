@@ -6,7 +6,10 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple
 
-from ehat_semantic_interfaces.aggregated_dimensions import find_aggregated_dimensions
+from ehat_semantic_interfaces.aggregated_dimensions import (
+    find_aggregated_dimensions,
+    find_entities_without_need_for_model,
+)
 from ehat_semantic_interfaces.entity_joins import MAX_JOIN_HOPS, is_valid_entity_join
 from ehat_semantic_interfaces.protocols.entity import Entity
 from ehat_semantic_interfaces.protocols.semantic_model import SemanticModel
@@ -36,6 +39,17 @@ class EntityPath:
     entity_names: Tuple[str, ...]
     # Where the last entity is.
     place: JoinPlace
+
+
+@dataclass(frozen=True)
+class JoinPathSplit:
+    """Where a path needs a default, e.g. at the orders for refunds by `customer`, if an order has a buyer and a seller."""
+
+    # The entities that lead to the place, e.g. `(order,)`. It's empty at the semantic model of the metric.
+    entity_names: Tuple[str, ...]
+    place: JoinPlace
+    # The entities that can be the default there, e.g. `(buyer, seller)`. There's a path from each of them without another split.
+    possible_steps: Tuple[str, ...]
 
 
 class JoinPathLookup:
@@ -83,12 +97,8 @@ class JoinPathLookup:
         self._top_level_dimension_names = frozenset(
             (dimension.entity, dimension.name) for dimension in top_level_dimensions
         )
-        # A dimension that only uses metrics needs the key of the entity, but no semantic model for it.
-        self._entity_names_with_dimension = frozenset(
-            (
-                *(entity_name for entity_name, _ in self._aggregated_dimension_names),
-                *(dimension.entity for dimension in top_level_dimensions if len(dimension.dimensions) == 0),
-            )
+        self._entities_without_need_for_model = find_entities_without_need_for_model(
+            semantic_models, top_level_dimensions
         )
         # The results are for a few hundred places at most, and they're the same for each query.
         self.find_steps = lru_cache(maxsize=None)(self._find_steps)
@@ -116,7 +126,7 @@ class JoinPathLookup:
             if entity.reference.element_name == entity_name:
                 joined_entity_names.add(entity.name)
                 model_names.update(self._joined_model_names[(model.name, entity_name)])
-        if not model_names and self._entity_names_with_dimension.isdisjoint(joined_entity_names):
+        if not model_names and self._entities_without_need_for_model.isdisjoint(joined_entity_names):
             return None
         # A name is only a role of one entity, which is checked by another validation rule.
         return JoinPlace(model_names=tuple(sorted(model_names)), joined_entity_name=min(joined_entity_names))
@@ -226,6 +236,42 @@ class JoinPathLookup:
                 return None
             place = next_place
             default_paths = {}
+
+    def find_split(
+        self, place: JoinPlace, target: str, default_paths: Mapping[str, str] = {}  # noqa: B006
+    ) -> Optional[JoinPathSplit]:
+        """Return where `find_path` needs another default to get to the target, or None if no default can help."""
+        return self._find_split((), place, target, default_paths)
+
+    def _find_split(
+        self, previous_names: Tuple[str, ...], place: JoinPlace, target: str, default_paths: Mapping[str, str]
+    ) -> Optional[JoinPathSplit]:
+        path = previous_names
+        # Go to the last place that has a clear path, as `find_path` does.
+        while not self.has_entity(place, target):
+            step = default_paths.get(target) or self._choose_step(place, target)
+            if step is None:
+                break
+            path += (step,)
+            next_place = self.get_next_place(place, step)
+            if next_place is None or len(path) > MAX_JOIN_HOPS or self.is_role(place, step, target):
+                return None
+            place = next_place
+            default_paths = {}
+        else:
+            return None
+
+        steps = tuple(sorted(self.find_steps(place).get(target, ())))
+        possible_steps = []
+        for step in steps:
+            path_from_step = self.find_path(place, target, {target: step})
+            if path_from_step is not None and len(path) + len(path_from_step.entity_names) <= MAX_JOIN_HOPS + 1:
+                possible_steps.append(step)
+        if possible_steps:
+            return JoinPathSplit(path, place, tuple(possible_steps))
+        # Each of them needs a decision further on first.
+        splits = (self._find_split(path, place, target, {target: step}) for step in steps)
+        return next((split for split in splits if split is not None), None)
 
     def is_join_path(self, model_name: str, full_name: Sequence[str]) -> bool:
         """Return whether each entity in the name is joined to get to the last element.

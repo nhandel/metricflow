@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Sequence
 
 import pytest
@@ -112,13 +113,6 @@ metric:
   name: revenue_to_date
   type: cumulative
   type_params: {cumulative_type_params: {metric: {name: revenue}}}
----
-metric:
-  name: orders_after_orders
-  type: conversion
-  type_params:
-    conversion_type_params:
-      {base_metric: {name: revenue}, conversion_metric: {name: gifts_received}, entity: receiver, calculation: conversions}
 ---
 metric:
   name: revenue_last_week
@@ -236,6 +230,10 @@ _GROUP = "`customer__customer_group`"
             ["`user` can't be an input, as not all warehouses read it as a column. Use a different name for it."],
         ),
         (
+            _simple_metric("customer", "orders") + _define("customer"),
+            ["The metric `customer` has the name of the entity. Use a different name for the metric."],
+        ),
+        (
             _define("revenue").replace("CONCAT(revenue)", "revenue - paid"),
             [
                 "`paid` isn't one of its `dimensions` or `metrics`: `revenue`. If it's a dimension of the entity or a metric, "
@@ -276,31 +274,28 @@ _GROUP = "`customer__customer_group`"
         # Paths to the customer.
         (
             _define("rain"),
-            [
-                "There is no path from `rain` to `customer`. Its semantic model `weather` has no such entity, and there is "
-                "none after 2 joins."
-            ],
+            ["There is no path from `rain` to `customer` in 2 joins. Its semantic model is `weather`."],
         ),
         (
             _define("paid"),
             [
-                "`paid` has no default path to `customer`. Possible paths start with `account`, `order`. Choose one with "
-                "`default_path_to` in the semantic model `payments`, or with `default_paths` in the metric."
+                "`paid` has no default path to `customer`. Semantic model `payments` has it in `no_default_path_to`, so choose "
+                "one for the metric: `default_paths: {customer: account}` or `default_paths: {customer: order}`."
             ],
         ),
         (
             _define("net_revenue"),
             [
-                "`paid`, which `net_revenue` uses, has no default path to `customer`. Possible paths start with `account`, "
-                "`order`. Choose one with `default_path_to` in the semantic model `payments`, or with `default_paths` in the "
-                "metric."
+                "`paid`, which `net_revenue` uses, has no default path to `customer`. Semantic model `payments` has it in "
+                "`no_default_path_to`, so choose one for the metric: `default_paths: {customer: account}` or "
+                "`default_paths: {customer: order}`."
             ],
         ),
         (
             _define("gifts_received"),
             [
-                "`gifts_received` has no default path to `customer`. Possible paths start with `receiver`. Choose one with "
-                "`default_path_to` in the semantic model `gifts`, or with `default_paths` in the metric."
+                "`gifts_received` has no default path to `customer`. Add `default_path_to: [customer]` to `receiver` in "
+                "semantic model `gifts`."
             ],
         ),
     ),
@@ -311,9 +306,149 @@ def test_problem(dimension_yaml: str, expected_problems: Sequence[str]) -> None:
     assert messages == [f"The dimension `customer_group` isn't valid. {problem}" for problem in expected_problems]
 
 
+# A sale only has the customer in two roles.
+_MODELS_WITH_SPLITS = """---
+semantic_model:
+  name: sales
+  node_relation: {schema_name: shop, alias: sales}
+  entities:
+    - {name: sale, type: primary, expr: sale_id}
+    - {name: customer, role: buyer, type: foreign, expr: buyer_id}
+    - {name: customer, role: seller, type: foreign, expr: seller_id}
+---
+semantic_model:
+  name: refunds
+  node_relation: {schema_name: shop, alias: refunds}
+  defaults: {agg_time_dimension: refunded_at}
+  entities:
+    - {name: refund, type: primary, expr: refund_id}
+    - {name: sale, type: foreign, expr: sale_id}
+  dimensions:
+    - {name: refunded_at, type: time, type_params: {time_granularity: day}}
+---
+semantic_model:
+  name: exchanges
+  node_relation: {schema_name: shop, alias: exchanges}
+  defaults: {agg_time_dimension: exchanged_at}
+  entities:
+    - {name: exchange, type: primary, expr: exchange_id}
+    - {name: sale, type: foreign, expr: sale_id, default_path_to: [buyer, seller]}
+    - {name: sale, role: new_sale, type: foreign, expr: new_sale_id}
+  dimensions:
+    - {name: exchanged_at, type: time, type_params: {time_granularity: day}}
+---
+semantic_model:
+  name: disputes
+  node_relation: {schema_name: shop, alias: disputes}
+  defaults: {agg_time_dimension: opened_at}
+  entities:
+    - {name: dispute, type: primary, expr: dispute_id}
+    - {name: payment, type: foreign, expr: payment_id}
+  dimensions:
+    - {name: opened_at, type: time, type_params: {time_granularity: day}}
+"""
+
+
+@pytest.mark.parametrize(
+    "metric_yaml, metric_name, expected_advice",
+    (
+        (
+            "",
+            "paid",
+            [
+                "Semantic model `payments` has it in `no_default_path_to`, so choose one for the metric: "
+                "`default_paths: {customer: account}` or `default_paths: {customer: order}`."
+            ],
+        ),
+        ("", "gifts_received", ["Add `default_path_to: [customer]` to `receiver` in semantic model `gifts`."]),
+        # The first step is clear, and the next one isn't. The semantic model of the metric can't decide that.
+        (
+            _simple_metric("refunded", "refunds"),
+            "refunded",
+            [
+                "It isn't clear how to go on after `sale`. Add `default_path_to: [customer]` to `buyer` in semantic model "
+                "`sales` or `seller` in semantic model `sales`."
+            ],
+        ),
+        (
+            _simple_metric("disputed", "disputes"),
+            "disputed",
+            [
+                "It isn't clear how to go on after `payment`. Add `default_path_to: [customer]` to `order` in semantic model "
+                "`payments` or `account` in semantic model `payments`, and remove `customer` from `no_default_path_to` in "
+                "`payments`."
+            ],
+        ),
+        # Neither sale can be the default as long as a sale has no default itself.
+        (
+            _simple_metric("exchanged", "exchanges"),
+            "exchanged",
+            [
+                "It isn't clear how to go on after `new_sale`. Add `default_path_to: [customer]` to `buyer` in semantic model "
+                "`sales` or `seller` in semantic model `sales`.",
+                "Add `default_path_to: [customer]` to `sale` in semantic model `exchanges` or `new_sale` in semantic model "
+                "`exchanges`.",
+            ],
+        ),
+    ),
+)
+@pytest.mark.parametrize("choice_index", (0, -1))
+def test_advice_for_path(metric_yaml: str, metric_name: str, expected_advice: Sequence[str], choice_index: int) -> None:
+    """Each choice in the error gives a valid manifest, after as many steps as there are decisions to make."""
+    splits_yaml = _MODELS_WITH_SPLITS if metric_yaml else ""
+    manifest = _build(_MODELS + splits_yaml + _METRICS + metric_yaml + _define(metric_name))
+    (metric,) = (metric for metric in manifest.metrics if metric.name == metric_name)
+    for advice in expected_advice:
+        assert _find_messages(manifest, ValidationIssueLevel.ERROR) == [
+            f"The dimension `customer_group` isn't valid. `{metric_name}` has no default path to `customer`. {advice}"
+        ]
+        # Do what it says, with the names from the text.
+        metric_choices = re.findall(r"`default_paths: {(\w+): (\w+)}`", advice)
+        if metric_choices:
+            metric.default_paths = dict([metric_choices[choice_index]])
+        entity_choices = re.findall(r"`(\w+)` in semantic model `(\w+)`", advice)
+        if entity_choices:
+            entity_name, model_name = entity_choices[choice_index]
+            (model,) = (model for model in manifest.semantic_models if model.name == model_name)
+            (entity,) = (entity for entity in model.entities if entity.reference.element_name == entity_name)
+            entity.default_path_to = [*entity.default_path_to, "customer"]
+        if "remove" in advice:
+            model.no_default_path_to = []
+    result = SemanticManifestValidator[PydanticSemanticManifest]().validate_semantic_manifest(manifest)
+    assert [error.message for error in result.errors] == []
+
+
+def test_role_without_semantic_model() -> None:
+    """A dimension that only uses metrics needs no semantic model for its entity, and neither does a role of the entity."""
+    order = "    - {name: order, type: primary, expr: order_id}\n"
+    store = "    - {name: store, type: foreign, expr: store_id}\n"
+    pickup_store = "    - {name: store, role: pickup_store, type: foreign, expr: pickup_store_id}\n"
+    yaml = _MODELS.replace(order, f"{order}{store}{pickup_store}") + _METRICS
+    store_size = _define("revenue").replace("entity: customer", "entity: store")
+    for dimension_yaml, is_valid in ((store_size, True), (_define("revenue"), False)):
+        result = SemanticManifestValidator[PydanticSemanticManifest]().validate_semantic_manifest(
+            _build(yaml + dimension_yaml)
+        )
+        messages = [error.message for error in result.errors]
+        assert (messages == []) is is_valid, messages
+        assert is_valid or "has a role, but no semantic model has a primary, unique or natural entity" in messages[0]
+
+
+_CONVERSION_METRIC = """---
+metric:
+  name: orders_after_orders
+  type: conversion
+  type_params:
+    conversion_type_params:
+      {base_metric: {name: revenue}, conversion_metric: {name: gifts_received}, entity: receiver, calculation: conversions}
+"""
+
+
 def test_conversion_metric() -> None:
     """It can't be an input either. It also has no path to the customer here."""
-    messages = _find_messages(_build(_MODELS + _METRICS + _define("orders_after_orders")), ValidationIssueLevel.ERROR)
+    messages = _find_messages(
+        _build(_MODELS + _METRICS + _CONVERSION_METRIC + _define("orders_after_orders")), ValidationIssueLevel.ERROR
+    )
     assert any("as it is a conversion metric, which needs a date." in text for text in messages)
 
 
@@ -408,6 +543,38 @@ def test_cycle(yaml: str, expected_links: Sequence[str]) -> None:
         "The dimension `customer_group` isn't valid. Its value depends on itself: "
         f"{expected_links[0]} uses {', which uses '.join(expected_links[1:])}. Remove one of these links."
     ) in messages
+
+
+_MEASURE_WITH_FILTER = """{name: amounts, filter: "{{ Dimension('customer__customer_group') }} = 'big'"}"""
+_CONVERSIONS = "entity: order, calculation: conversions"
+
+
+@pytest.mark.parametrize(
+    "metric_type, type_params",
+    (
+        ("simple", f"{{measure: {_MEASURE_WITH_FILTER}}}"),
+        ("cumulative", f"{{measure: {_MEASURE_WITH_FILTER}}}"),
+        (
+            "conversion",
+            f"{{conversion_type_params: {{base_measure: {_MEASURE_WITH_FILTER}, conversion_measure: amounts, {_CONVERSIONS}}}}}",
+        ),
+        (
+            "conversion",
+            f"{{conversion_type_params: {{base_measure: amounts, conversion_measure: {_MEASURE_WITH_FILTER}, {_CONVERSIONS}}}}}",
+        ),
+    ),
+)
+def test_cycle_through_filter_of_measure(metric_type: str, type_params: str) -> None:
+    """These filters are part of a metric after the transformations, and the manifest is always checked after them."""
+    measures = '  measures: [{name: amounts, expr: "1", agg: sum}]\n'
+    yaml = _MODELS.replace("  dimensions:\n", f"{measures}  dimensions:\n", 1)
+    metric_yaml = f"---\nmetric:\n  name: big\n  type: {metric_type}\n  type_params: {type_params}\n"
+    manifest = _build(yaml + metric_yaml + _define("big"), apply_transformations=True)
+    messages = _find_messages(manifest, ValidationIssueLevel.ERROR)
+    assert (
+        len(messages) == 1 and f"Its value depends on itself: {_GROUP} uses `big`, which uses" in messages[0]
+    ), messages
+    assert messages[0].endswith(f"which uses {_GROUP}. Remove one of these links.")
 
 
 @pytest.mark.parametrize(
