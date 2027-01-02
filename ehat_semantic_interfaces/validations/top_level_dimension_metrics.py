@@ -64,15 +64,17 @@ class MetricInputChecker:
         start = _Definition(dimension.name, entity_name=dimension.entity)
         cycle = self._find_cycle(start)
         if cycle is not None:
-            yield (
-                f"Its value depends on itself: {' uses '.join(definition.text for definition in cycle)}. Remove one of these "
-                f"links."
-            )
+            yield (f"Its value depends on itself: {self._describe_links(cycle)}. Remove one of these links.")
             return
         for name in dict.fromkeys(dimension.metrics):
             if self.has_metric(name):
                 yield from self._find_metrics_with_date(start, _Definition(name))
                 yield from self._find_missing_paths(dimension.entity, name)
+
+    @staticmethod
+    def _describe_links(path: Sequence[_Definition]) -> str:
+        """e.g. "`a` uses `b`, which uses `c`"."""
+        return f"{path[0].text} uses {', which uses '.join(definition.text for definition in path[1:])}"
 
     def _find_cycle(self, start: _Definition) -> Optional[Sequence[_Definition]]:
         """Return definitions that use each other, with the first one again at the end. `None` if there are none."""
@@ -107,8 +109,9 @@ class MetricInputChecker:
             reason = self._find_reason_for_date(definition)
             if reason is not None:
                 yield (
-                    f"{metric.text} can't be an input, as {reason}, which needs a date. "
-                    + (f"{' uses '.join(used.text for used in path)}. " if len(path) > 1 else "")
+                    f"{metric.text} can't be an input, as {'it' if definition == metric else definition.text} {reason}, which "
+                    f"needs a date. "
+                    + (f"{self._describe_links(path)}. " if len(path) > 1 else "")
                     + f"{start.text} has one value for each `{start.entity_name}`, so use metrics without a date."
                 )
 
@@ -117,11 +120,11 @@ class MetricInputChecker:
         if metric is None:
             return None
         if metric.type is MetricType.CUMULATIVE or metric.type is MetricType.CONVERSION:
-            return f"`{metric.name}` is a {metric.type.value} metric"
+            return f"is a {metric.type.value} metric"
         for metric_input in self._get_metric_inputs(metric):
             if metric_input.offset_window is not None or metric_input.offset_to_grain is not None:
                 offset_name = "offset_window" if metric_input.offset_window is not None else "offset_to_grain"
-                return f"`{metric.name}` uses `{metric_input.name}` with an `{offset_name}`"
+                return f"uses `{metric_input.name}` with an `{offset_name}`"
         return None
 
     def _find_missing_paths(self, entity_name: str, metric_name: str) -> Iterable[str]:

@@ -312,3 +312,69 @@
   metricflow_v2:
     cause: converter
     about: "As in top_level_dimension."
+
+- name: top_level_dimension_from_metric
+  about: "Permits in Mission cost 230, and Marina has none. The crashes at the two intersections get the values, and crash_4 has none."
+  metrics: [traffic_crashes]
+  group_by: [intersection__neighborhood__building_activity]
+  columns: [intersection__neighborhood__building_activity, traffic_crashes]
+  rows:
+    - ["none", 2]
+    - ["some", 2]
+    - [null, 1]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
+
+- name: top_level_dimension_from_metric_in_query
+  about: "Castro's permits cost 1000 in December and 4 in February. It's `high` in both, as the value is over all time. permit_4 has no place."
+  metrics: [permit_effective_cost_usd, permits_filed]
+  group_by: [metric_time__month, geo__neighborhood__building_activity]
+  columns: [metric_time__month, geo__neighborhood__building_activity, permit_effective_cost_usd, permits_filed]
+  rows:
+    - [2025-12-01, "high", 1000.0, 1]
+    - [2026-01-01, "some", 230.0, 2]
+    - [2026-02-01, "high", 4.0, 1]
+    - [2026-02-01, null, 0.5, 1]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
+
+- name: top_level_dimension_from_ratio_and_dimension
+  about: "Both cases in Mission are closed, and the one in Castro isn't. Marina has no cases and no parking meters."
+  metrics: [traffic_crashes]
+  group_by: [intersection__neighborhood__case_handling, geo__neighborhood__case_handling]
+  columns: [intersection__neighborhood__case_handling, geo__neighborhood__case_handling, traffic_crashes]
+  rows:
+    - ["fast", "fast", 1]
+    - ["quiet", "fast", 1]
+    - ["quiet", "slow", 1]
+    - [null, null, 1]
+    - ["fast", null, 1]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
+
+- name: top_level_dimension_from_metric_in_filter
+  about: "case_1 and case_3 are in Mission."
+  metrics: [cases_311_opened]
+  where:
+    - "{{ Dimension('geo__neighborhood__building_activity') }} = 'some'"
+  columns: [cases_311_opened]
+  rows:
+    - [2]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
+
+- name: top_level_dimension_from_metric_without_metric
+  about: "Every neighborhood has a value. Marina has no permits, cases or parking meters."
+  group_by: [neighborhood, neighborhood__building_activity, neighborhood__case_handling]
+  columns: [neighborhood, neighborhood__building_activity, neighborhood__case_handling]
+  rows:
+    - ["castro", "high", "slow"]
+    - ["marina", "none", "quiet"]
+    - ["mission", "some", "fast"]
+  metricflow_v2:
+    cause: converter
+    about: "As in top_level_dimension."
