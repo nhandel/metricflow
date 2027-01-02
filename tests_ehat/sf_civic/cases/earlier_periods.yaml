@@ -102,3 +102,30 @@
   metricflow_v2:
     cause: converter
     about: "Shifts by a custom calendar period aren't converted."
+
+- name: previous_month_of_a_change
+  about: "The change from January to February is -10, and it moves to March."
+  metrics: [parking_revenue_mom_change_prev_month]
+  group_by: [metric_time__month]
+  time_range: [2026-03-01, 2026-03-31]
+  columns: [metric_time__month, parking_revenue_mom_change_prev_month]
+  rows:
+    - [2026-03-01, -10]
+
+- name: previous_month_in_filter
+  about: "The filter selects the month of the result. January's revenue is still there as its previous month."
+  metrics: [parking_revenue_prev_month]
+  group_by: [metric_time__month]
+  where: ["{{ TimeDimension('metric_time', 'month') }} = '2026-02-01'"]
+  columns: [metric_time__month, parking_revenue_prev_month]
+  rows:
+    - [2026-02-01, 15.5]
+
+- name: previous_month_of_one_place
+  metrics: [parking_revenue_prev_month]
+  group_by: [metric_time__month]
+  where: ["{{ Dimension('geo__neighborhood__neighborhood_name') }} = 'Mission'"]
+  columns: [metric_time__month, parking_revenue_prev_month]
+  rows:
+    - [2026-02-01, 10.0]
+    - [2026-03-01, 4.25]
