@@ -338,7 +338,8 @@ class ConditionalAggregationOptimizer(
         cursor = pre_agg_selector.parent_node
         while True:
             wf_node = cursor.accept(_AS_WHERE_FILTER)
-            if wf_node is not None:
+            # The `where` of a measure stays a filter, so that it removes groups without a match.
+            if wf_node is not None and not any(filter_spec.metadata_specs for filter_spec in wf_node.filter_specs):
                 collected_filter_specs_reversed.append(tuple(wf_node.filter_specs))
                 cursor = wf_node.parent_node
                 continue
@@ -362,10 +363,7 @@ class ConditionalAggregationOptimizer(
         for group in reversed(collected_filter_specs_reversed):
             filter_specs.extend(group)
 
-        # Validate base dataset has no metadata_specs (which `InstanceSpecSet.dedupe()` would drop).
         base_dataset = self._node_data_set_resolver.get_output_data_set(base_node)
-        if len(base_dataset.instance_set.metadata_instances) > 0:
-            return None
 
         # Reject any filter that references simple-metric input names (raw or dunder-prefixed) or non-declared columns,
         # or contains unsafe/volatile/commented/multiline SQL expressions.

@@ -902,11 +902,9 @@ class SqlFunction(Enum):
                 f"Unhandled aggregation type {aggregation_type} - this should have been transformed to SUM "
                 "during model parsing."
             )
-        elif (
-            aggregation_type is AggregationType.ANY
-            or aggregation_type is AggregationType.MIN_BY
-            or aggregation_type is AggregationType.MAX_BY
-        ):
+        elif aggregation_type is AggregationType.MIN_BY or aggregation_type is AggregationType.MAX_BY:
+            raise RuntimeError(f"{aggregation_type} needs a window function to choose the row.")
+        elif aggregation_type is AggregationType.ANY:
             raise RuntimeError(
                 f"Metrics can't have {aggregation_type}, which should have been an error in the validation."
             )
@@ -1255,6 +1253,30 @@ class SqlWindowOrderByArgument:
     expr: SqlExpressionNode
     descending: Optional[bool] = None
     nulls_last: Optional[bool] = None
+
+    @staticmethod
+    def create_for_one_row(
+        aggregation_type: AggregationType, order_expr: SqlExpressionNode, key_expr: SqlExpressionNode
+    ) -> Tuple[SqlWindowOrderByArgument, ...]:
+        """Order the rows so that the one for `min_by` or `max_by` is the first.
+
+        Rows without an `order_by` come last. If several have the same one, the lowest or highest key decides.
+        """
+        assert aggregation_type.uses_one_row
+        descending = aggregation_type is AggregationType.MAX_BY
+        return (
+            # BigQuery doesn't document `NULLS LAST` for window functions, and the default differs between engines.
+            SqlWindowOrderByArgument(
+                SqlCaseExpression.create(
+                    {SqlIsNullExpression.create(order_expr): SqlIntegerExpression.create(1)},
+                    else_expr=SqlIntegerExpression.create(0),
+                ),
+                # The default direction is a setting in DuckDB.
+                descending=False,
+            ),
+            SqlWindowOrderByArgument(order_expr, descending=descending),
+            SqlWindowOrderByArgument(key_expr, descending=descending),
+        )
 
     @property
     def suffix(self) -> str:

@@ -12,7 +12,6 @@ from collections.abc import Iterator, Mapping, Sequence
 
 import duckdb
 import pytest
-from ehat_semantics.errors.error_classes import InvalidManifestException
 from ehat_semantics.sql.sql_table import SqlTable
 from ehat_semantics.test_helpers.config_helpers import EhatTestConfiguration
 
@@ -766,21 +765,29 @@ def test_same_measure_in_metrics_and_dimensions(
 def test_metric_with_where(
     ddl_sql_client: SqlClientWithDDLMethods, engine: EhatEngine, ehat_test_configuration: EhatTestConfiguration
 ) -> None:
-    """The engine doesn't validate the manifest, but it doesn't return a number without the `where` either."""
-    own_aggregation = "metric_aggregation_params: {semantic_model: orders, agg: sum}"
+    """A measure with a `where` uses the same rows in a dimension, in a metric and in a metric with its own aggregation."""
+    own_aggregation = "metric_aggregation_params: {semantic_model: orders, agg: max}"
     yaml = (
         f"{_YAML}---\nmetric: {{name: large_payments, type: simple, type_params: {{measure: large_orders}}}}\n"
-        f"---\nmetric:\n  name: large_payments_as_sum\n  type: simple\n"
+        f"---\nmetric:\n  name: has_large_payment\n  type: simple\n"
         f"  type_params: {{measure: large_orders, {own_aggregation}}}\n"
     )
     manifest = _load_manifest(yaml, ehat_test_configuration.ehat_source_schema, is_transformed=True)
     other_engine = EhatEngineTestFixture.from_parameters(ddl_sql_client, manifest).ehat_engine
-    _check_rows(other_engine, ((310,),), ("revenue",), ())
-    for metric_name in ("large_payments", "large_payments_as_sum"):
-        with pytest.raises(InvalidManifestException, match="Metrics can't have a `where`"):
-            other_engine.query(
-                EhatQueryRequest.create(metric_names=(metric_name,), sql_optimization_level=SqlOptimizationLevel.O0)
-            )
+    # Customer 1 has the orders 1 and 2, and only the second one is large. Order 4 has no customer.
+    _check_rows(
+        other_engine,
+        ((1, 1, 1, 1, 30), (2, 1, 1, 1, 40), (3, 1, 1, 1, 160), (None, None, 1, 1, 80)),
+        ("large_payments", "has_large_payment", "revenue"),
+        ("customer", "customer__number_of_items"),
+    )
+    # Order 1 isn't large, so only the metric for all orders has it.
+    _check_rows(
+        other_engine,
+        ((1, None, None, 10), (2, 1, 1, 20), (3, 1, 1, 40), (4, 1, 1, 80), (5, 1, 1, 160)),
+        ("large_payments", "has_large_payment", "revenue"),
+        ("order",),
+    )
 
 
 def test_same_sql_after_loading_again() -> None:
