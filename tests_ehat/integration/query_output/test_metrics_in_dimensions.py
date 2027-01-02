@@ -726,6 +726,27 @@ def test_role_without_semantic_model(engine: EhatEngine, it_helpers: Integration
         _check_rows(other_engine, it_helpers.sql_client, ("orders",), (), expected_rows, (name,))
 
 
+def test_default_role_without_entity(engine: EhatEngine, it_helpers: IntegrationTestHelpers) -> None:
+    """`store` is another name for the `pickup_store`, which is the only store of an order. There is no plain `store`."""
+    store = "    - {name: store, type: foreign, expr: store_id}\n"
+    pickup_store = "    - {name: store, role: pickup_store, type: foreign, expr: store_id, default_path_to: [store]}\n"
+    other_engine = _create_valid_engine(it_helpers, _MANIFEST_YAML.replace(store, pickup_store))
+    is_large = "{{ Dimension('store__store_size') }} = 'large'"
+    for metric_name, name, where, expected_rows in (
+        ("orders", "pickup_store__store_size", (), (("large", 2), ("small", 3))),
+        ("orders", "store__store_size", (), (("large", 2), ("small", 3))),
+        ("orders", "store", (is_large,), (("s2", 2),)),
+        ("refunded", "order__pickup_store__store_size", (), (("large", 41), ("small", 5))),
+        ("refunded", "store__store_size", (), (("large", 41), ("small", 5))),
+    ):
+        _check_rows(other_engine, it_helpers.sql_client, (metric_name,), where, expected_rows, (name,))
+
+    # The lists have the names of the entities in the semantic models.
+    names = {dimension.dunder_name for dimension in other_engine.list_dimensions()}
+    if "pickup_store__store_size" not in names or "store__store_size" in names:
+        pytest.fail(f"Got {sorted(names)}")
+
+
 def test_other_paths() -> None:
     """The other ways to get to a store are found, also if no semantic model has a row for each store."""
     yaml = _MANIFEST_YAML.replace("$schema", "shop")

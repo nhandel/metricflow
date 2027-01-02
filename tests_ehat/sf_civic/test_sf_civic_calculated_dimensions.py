@@ -573,7 +573,7 @@ def test_invalid_top_level_dimension(
         ({"metrics": ["edge_event_count"]}, "There is no path from `edge_event_count` to `neighborhood` in 2 joins."),
         (
             {"metrics": ["bart_hourly_selected_pair_trips"]},
-            "`bart_hourly_selected_pair_trips` has no default path to `neighborhood`.",
+            "`bart_hourly_selected_pair_trips` has no default path to `neighborhood`",
         ),
         (
             {"metrics": ["filtered_permits"]},
@@ -628,7 +628,7 @@ def test_invalid_metric_of_top_level_dimension(
     assert any(message in text for text in messages), messages
 
 
-def test_advice_for_path_of_metric(sf_civic_manifest: PydanticSemanticManifest) -> None:
+def test_missing_default_path_of_metric(sf_civic_manifest: PydanticSemanticManifest) -> None:
     """If a permit has no default way to its neighborhood, the error is about the permits and not about their issuances."""
     manifest = sf_civic_manifest.copy(deep=True)
     models = {model.name: model for model in manifest.semantic_models}
@@ -650,9 +650,9 @@ def test_advice_for_path_of_metric(sf_civic_manifest: PydanticSemanticManifest) 
     manifest.dimensions = [PydanticTopLevelDimension.parse_obj(definition)]
     messages = [issue.message for issue in TopLevelDimensionRule.validate_manifest(manifest)]
     assert messages == [
-        "The dimension `some_value` isn't valid. `issuances` has no default path to `neighborhood`. It isn't clear "
-        "how to go on after `permit`. Add `default_path_to: [neighborhood]` to `parcel` in semantic model `building_permits` or "
-        "`geo` in semantic model `building_permits`, and remove `neighborhood` from `no_default_path_to` in `building_permits`."
+        "The dimension `some_value` isn't valid. `issuances` has no default path to `neighborhood` with at most 2 joins in "
+        "total. After `permit`, these entities can lead to it: `geo`, `parcel`. It's in `no_default_path_to` of "
+        "`building_permits`. Exactly one has to be the default, with `default_path_to` in a semantic model."
     ]
 
 

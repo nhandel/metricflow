@@ -42,14 +42,14 @@ class EntityPath:
 
 
 @dataclass(frozen=True)
-class JoinPathSplit:
-    """Where a path needs a default, e.g. at the orders for refunds by `customer`, if an order has a buyer and a seller."""
+class JoinPathWalk:
+    """The default way to an entity, as far as it goes."""
 
-    # The entities that lead to the place, e.g. `(order,)`. It's empty at the semantic model of the metric.
+    # All entities of the path if it's complete, e.g. `(order, customer)`. Otherwise, the ones before it ended.
     entity_names: Tuple[str, ...]
-    place: JoinPlace
-    # The entities that can be the default there, e.g. `(buyer, seller)`. There's a path from each of them without another split.
-    possible_steps: Tuple[str, ...]
+    # Where each of the entities was looked up, and the place where the next one is missing.
+    places: Tuple[JoinPlace, ...]
+    is_complete: bool
 
 
 class JoinPathLookup:
@@ -213,65 +213,36 @@ class JoinPathLookup:
         (step,) = steps
         return None if self.is_role(place, step, target) else step
 
-    def find_path(
-        self, place: JoinPlace, target: str, default_paths: Mapping[str, str] = {}  # noqa: B006
-    ) -> Optional[EntityPath]:
-        """Return the path from the place to the target, or None if it isn't clear or needs too many joins.
+    def walk(self, place: JoinPlace, target: str, default_paths: Mapping[str, str] = {}) -> JoinPathWalk:  # noqa: B006
+        """Follow the default path from the place to the target, until something isn't clear or it needs too many joins.
 
         `default_paths` are the ones of a metric, so those only apply to the first place.
         """
         path: List[str] = []
+        places = [place]
         while True:
+            place = places[-1]
             if self.has_entity(place, target):
-                return EntityPath(entity_names=tuple(path) + (target,), place=place)
+                return JoinPathWalk(tuple(path) + (target,), tuple(places), is_complete=True)
             step = default_paths.get(target) or self._choose_step(place, target)
             if step is None:
-                return None
+                return JoinPathWalk(tuple(path), tuple(places), is_complete=False)
             path.append(step)
             if self.is_role(place, step, target):
-                return EntityPath(entity_names=tuple(path), place=place)
+                return JoinPathWalk(tuple(path), tuple(places), is_complete=True)
             next_place = self.get_next_place(place, step)
             # The last entity doesn't need a join, as its key is in the previous semantic model.
             if next_place is None or len(path) > MAX_JOIN_HOPS:
-                return None
-            place = next_place
+                return JoinPathWalk(tuple(path), tuple(places), is_complete=False)
+            places.append(next_place)
             default_paths = {}
 
-    def find_split(
+    def find_path(
         self, place: JoinPlace, target: str, default_paths: Mapping[str, str] = {}  # noqa: B006
-    ) -> Optional[JoinPathSplit]:
-        """Return where `find_path` needs another default to get to the target, or None if no default can help."""
-        return self._find_split((), place, target, default_paths)
-
-    def _find_split(
-        self, previous_names: Tuple[str, ...], place: JoinPlace, target: str, default_paths: Mapping[str, str]
-    ) -> Optional[JoinPathSplit]:
-        path = previous_names
-        # Go to the last place that has a clear path, as `find_path` does.
-        while not self.has_entity(place, target):
-            step = default_paths.get(target) or self._choose_step(place, target)
-            if step is None:
-                break
-            path += (step,)
-            next_place = self.get_next_place(place, step)
-            if next_place is None or len(path) > MAX_JOIN_HOPS or self.is_role(place, step, target):
-                return None
-            place = next_place
-            default_paths = {}
-        else:
-            return None
-
-        steps = tuple(sorted(self.find_steps(place).get(target, ())))
-        possible_steps = []
-        for step in steps:
-            path_from_step = self.find_path(place, target, {target: step})
-            if path_from_step is not None and len(path) + len(path_from_step.entity_names) <= MAX_JOIN_HOPS + 1:
-                possible_steps.append(step)
-        if possible_steps:
-            return JoinPathSplit(path, place, tuple(possible_steps))
-        # Each of them needs a decision further on first.
-        splits = (self._find_split(path, place, target, {target: step}) for step in steps)
-        return next((split for split in splits if split is not None), None)
+    ) -> Optional[EntityPath]:
+        """Return the path from the place to the target, or None if it isn't clear or needs too many joins. See `walk`."""
+        walk = self.walk(place, target, default_paths)
+        return EntityPath(entity_names=walk.entity_names, place=walk.places[-1]) if walk.is_complete else None
 
     def is_join_path(self, model_name: str, full_name: Sequence[str]) -> bool:
         """Return whether each entity in the name is joined to get to the last element.

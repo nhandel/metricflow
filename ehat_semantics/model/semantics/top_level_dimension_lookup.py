@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from typing import Optional, Tuple
+from typing import AbstractSet, Optional, Tuple
 
 from ehat_semantics.specs.instance_spec import LinkableInstanceSpec
 
@@ -23,9 +23,11 @@ class TopLevelDimensionLookup:
                 entity_name_to_query_names[entity.name].add(entity.reference.element_name)
         query_name_to_dimensions: defaultdict[str, list[TopLevelDimension]] = defaultdict(list)
         for dimension in semantic_manifest.dimensions:
-            for query_name in sorted(entity_name_to_query_names[dimension.entity]):
+            # The entity's own name also works if there are only roles, and one of them is the default for it.
+            for query_name in sorted({dimension.entity, *entity_name_to_query_names[dimension.entity]}):
                 query_name_to_dimensions[query_name].append(dimension)
         self._query_name_to_dimensions: Mapping[str, Sequence[TopLevelDimension]] = dict(query_name_to_dimensions)
+        self._entity_name_to_query_names: Mapping[str, AbstractSet[str]] = dict(entity_name_to_query_names)
         self._dimensions = semantic_manifest.dimensions
 
     @property
@@ -47,11 +49,8 @@ class TopLevelDimensionLookup:
 
         These are only names that a semantic model has.
         """
-        return tuple(
-            EntityReference(query_name)
-            for query_name, dimensions in self._query_name_to_dimensions.items()
-            if any(other_dimension is dimension for other_dimension in dimensions)
-        )
+        query_names = self._entity_name_to_query_names.get(dimension.entity, frozenset())
+        return tuple(EntityReference(query_name) for query_name in sorted(query_names))
 
     def find_for_spec(self, spec: LinkableInstanceSpec) -> Optional[TopLevelDimension]:
         """Return the definition, e.g. for `item__order__order_kind`. It's `None` if it's another kind of item."""

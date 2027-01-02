@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from ehat_semantic_interfaces.entity_joins import MAX_JOIN_HOPS
-from ehat_semantic_interfaces.join_paths import JoinPathLookup, JoinPathSplit, JoinPlace
+from ehat_semantic_interfaces.join_paths import JoinPathLookup, JoinPathWalk, JoinPlace
 from ehat_semantic_interfaces.naming.keywords import DUNDER
 from ehat_semantic_interfaces.protocols import Metric, MetricInput, SemanticManifest, TopLevelDimension
 from ehat_semantic_interfaces.protocols.where_filter import WhereFilterIntersection
@@ -143,47 +143,59 @@ class MetricInputChecker:
             if aggregation_params is None or aggregation_params.semantic_model not in self._model_names:
                 continue
             place = JoinPlace((aggregation_params.semantic_model,))
-            if self._join_path_lookup.find_path(place, entity_name, metric.default_paths) is not None:
+            walk = self._join_path_lookup.walk(place, entity_name, metric.default_paths)
+            if walk.is_complete:
                 continue
-            split = self._join_path_lookup.find_split(place, entity_name, metric.default_paths)
             used_by = f", which `{metric_name}` uses," if name != metric_name else ""
-            if split is None:
+            description = self._describe_missing_default(entity_name, walk)
+            if description is None:
                 yield (
                     f"There is no path from `{name}`{used_by} to `{entity_name}` in {MAX_JOIN_HOPS} joins. Its semantic model "
                     f"is `{aggregation_params.semantic_model}`."
                 )
             else:
                 yield (
-                    f"`{name}`{used_by} has no default path to `{entity_name}`. "
-                    f"{self._describe_default(entity_name, split)}"
+                    f"`{name}`{used_by} has no default path to `{entity_name}` with at most {MAX_JOIN_HOPS} joins in total. "
+                    f"{description}"
                 )
 
-    def _describe_default(self, entity_name: str, split: JoinPathSplit) -> str:
-        """Say what to add to get a default path. `DefaultPathRule` has to accept each of the choices."""
-        models = self._join_path_lookup.get_models(split.place)
-        names_without_default = [f"`{model.name}`" for model in models if entity_name in model.no_default_path_to]
-        if names_without_default and len(split.entity_names) == 0:
-            choices = " or ".join(f"`default_paths: {{{entity_name}: {step}}}`" for step in split.possible_steps)
-            return (
-                f"Semantic model {names_without_default[0]} has it in `no_default_path_to`, so choose one for the metric: "
-                f"{choices}."
-            )
-        choices = " or ".join(
+    def _describe_missing_default(self, entity_name: str, walk: JoinPathWalk) -> Optional[str]:
+        """Say which entities can lead on where the default path ends, or return None if there is no path at all."""
+        steps_at_places = [
+            sorted(self._join_path_lookup.find_steps(place).get(entity_name, ())) for place in walk.places
+        ]
+        if not steps_at_places[0]:
+            return None
+        # It ends at the last place if there's no default. If the path is too long, it's the last place with a choice.
+        index = next(
+            (
+                index
+                for index, steps in reversed(tuple(enumerate(steps_at_places)))
+                if len(steps) > 1 or (len(steps) == 1 and index == len(walk.entity_names))
+            ),
+            0,
+        )
+        place, steps = walk.places[index], steps_at_places[index]
+        models = self._join_path_lookup.get_models(place)
+        defaults = [
             f"`{entity.reference.element_name}` in semantic model `{model.name}`"
-            for model, entity in self._join_path_lookup.get_entities(split.place)
-            if entity.reference.element_name in split.possible_steps
+            for model, entity in self._join_path_lookup.get_entities(place)
+            if entity_name in entity.default_path_to
+        ]
+        models_without_default = [f"`{model.name}`" for model in models if entity_name in model.no_default_path_to]
+        previous_names = ", ".join(f"`{name}`" for name in walk.entity_names[:index])
+        sentences = (
+            f"{f'After {previous_names}' if index > 0 else f'From semantic model `{models[0].name}`'}, these entities can lead "
+            f"to it: {', '.join(f'`{step}`' for step in steps)}.",
+            f"There is a `default_path_to` for it at {' and '.join(defaults)}." if defaults else "",
+            f"It's in `no_default_path_to` of {' and '.join(models_without_default)}."
+            if models_without_default
+            else "",
+            # A metric can only choose at its own semantic model, and only if there is a choice.
+            f"Exactly one has to be the default, with `default_path_to` in a semantic model"
+            f"{' or `default_paths` in the metric' if index == 0 and len(steps) > 1 else ''}.",
         )
-        previous_names = ", ".join(f"`{name}`" for name in split.entity_names)
-        return (
-            (f"It isn't clear how to go on after {previous_names}. " if previous_names else "")
-            + f"Add `default_path_to: [{entity_name}]` to {choices}"
-            + (
-                f", and remove `{entity_name}` from `no_default_path_to` in {', '.join(names_without_default)}"
-                if names_without_default
-                else ""
-            )
-            + "."
-        )
+        return " ".join(sentence for sentence in sentences if sentence)
 
     def _get_used(self, definition: _Definition) -> Sequence[_Definition]:
         """Return the metrics and top-level dimensions that the definition uses itself."""
