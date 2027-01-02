@@ -26,7 +26,12 @@ FROM (
           FROM (
             SELECT
               subq_26.account_id__customer_id__customer_third_hop_id AS customer_third_hop_id__account_id__customer_id__customer_third_hop_id
-              , COALESCE(subq_26.account_id__customer_id__customer_third_hop_id__txn_count, CASE WHEN subq_11.customer_third_hop_id IS NULL THEN NULL ELSE 0 END) AS customer_third_hop_id__account_id__customer_id__customer_third_hop_id__txn_count
+              , COALESCE(subq_26.account_id__customer_id__customer_third_hop_id__txn_count, CASE
+                WHEN subq_11.customer_third_hop_id IS NULL
+                  THEN NULL
+                WHEN subq_26.account_id__customer_id__customer_third_hop_id IS NULL
+                  THEN 0
+              END) AS customer_third_hop_id__account_id__customer_id__customer_third_hop_id__txn_count
               , subq_11.third_hop_ds__day AS third_hop_ds__day
               , subq_11.third_hop_ds__week AS third_hop_ds__week
               , subq_11.third_hop_ds__month AS third_hop_ds__month

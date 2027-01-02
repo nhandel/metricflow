@@ -142,6 +142,7 @@ from ehat.plan_conversion.node_processor import (
     PreJoinNodeProcessor,
 )
 from ehat.plan_conversion.to_sql_plan.dataflow_to_subquery import DataflowNodeToSqlSubqueryVisitor
+from ehat.protocols.sql_engine_features import SqlEngineFeatures
 from ehat_semantic_interfaces import type_enums
 from ehat_semantic_interfaces.protocols.metric import (
     ConstantPropertyInput,
@@ -167,7 +168,9 @@ class DataflowPlanBuilder:
         column_association_resolver: ColumnAssociationResolver,
         source_node_builder: SourceNodeBuilder,
         dataflow_plan_builder_cache: Optional[DataflowPlanBuilderCache] = None,
+        engine_features: SqlEngineFeatures = SqlEngineFeatures(),
     ) -> None:
+        self._engine_features = engine_features
         self._semantic_manifest_lookup = semantic_manifest_lookup
         self._semantic_model_lookup = semantic_manifest_lookup.semantic_model_lookup
         self._metric_lookup = semantic_manifest_lookup.metric_lookup
@@ -424,6 +427,7 @@ class DataflowPlanBuilder:
             node_data_set_resolver=self._node_data_set_resolver,
             semantic_manifest_lookup=self._semantic_manifest_lookup,
             column_association_resolver=self._column_association_resolver,
+            engine_features=self._engine_features,
         )
         for optimizer in optimizer_factory.get_optimizers(option_set.optimizations):
             logger.debug(LazyFormat(lambda: f"Applying optimizer: {optimizer.__class__.__name__}"))

@@ -138,6 +138,21 @@ metric:
   type_params: {measure: {name: average_weight, fill_nulls_with: 0}}
 ---
 metric:
+  name: total_weight_or_5
+  type: simple
+  type_params: {measure: {name: total_weight, fill_nulls_with: 5}}
+---
+metric:
+  name: weight_to_date
+  type: cumulative
+  type_params: {measure: total_weight}
+---
+metric:
+  name: weight_to_date_or_5
+  type: cumulative
+  type_params: {measure: {name: total_weight, fill_nulls_with: 5}}
+---
+metric:
   name: gift_tag_count
   type: simple
   type_params: {measure: tag_count}
@@ -152,6 +167,16 @@ metric:
   name: twice_the_tags
   type: derived
   type_params: {expr: 2 * tag_count, metrics: [{name: tag_count}]}
+---
+metric:
+  name: twice_the_weight_or_7
+  type: derived
+  type_params: {expr: 2 * total_weight, fill_nulls_with: 7, metrics: [{name: total_weight}]}
+---
+metric:
+  name: weight_per_tag_or_7
+  type: ratio
+  type_params: {numerator: {name: total_weight}, denominator: {name: tag_count}, fill_nulls_with: 7}
 ---
 metric:
   name: tags_to_date
@@ -264,9 +289,12 @@ def _check_rows(
         # Orders 3 and 5 have other tags.
         ("gift_tag_count", "< 1", 280),
         ("gift_tag_count", "= 1", 20),
-        # The weight of order 3's tag is unknown. As `SUM` skips that, there is nothing to add for order 3 either.
-        ("total_weight", "= 0", 120),
-        ("total_weight", "< 4", 280),
+        # Order 3 has a tag, but its weight is unknown, so the total is too.
+        ("total_weight", "= 0", 80),
+        ("total_weight", "IS NULL", 40),
+        ("total_weight", "< 4", 240),
+        ("weight_to_date", "= 0", 80),
+        ("weight_to_date", "IS NULL", 40),
         # There is no lowest or average weight without tags.
         ("average_weight", "< 2", 160),
         ("average_weight", "IS NULL", 120),
@@ -277,6 +305,9 @@ def _check_rows(
         ("tag_count_or_5", "= 5", 80),
         ("tag_count_or_5", "< 3", 220),
         ("average_weight_or_0", "= 0", 120),
+        ("total_weight_or_5", "= 5", 120),
+        ("total_weight_or_5", "IS NULL", None),
+        ("weight_to_date_or_5", "= 5", 120),
         # A formula has no value without its inputs.
         ("weight_per_tag", "IS NULL", 120),
         ("twice_the_tags", "IS NULL", 80),
@@ -309,6 +340,10 @@ def test_order_without_tags(  # noqa: D103
         ("{{ Metric('reviewed_orders', ['customer']) }} = 0", 120),
         ("{{ Metric('review_rate', ['customer']) }} > 0", 30),
         ("{{ Metric('review_rate', ['customer']) }} IS NULL", 280),
+        # Customer `c2` has orders, but the weight of the only tag is unknown. Order 5 has no customer.
+        ("{{ Metric('total_weight', ['order__customer']) }} IS NULL", 280),
+        # Orders 3 and 5 have tags, but no gift tag.
+        ("{{ Metric('gift_tag_count', ['order']) }} = 0 AND {{ Metric('tag_count', ['order']) }} >= 1", 200),
         # A metric that is used twice, and two metrics in one formula.
         ("{{ Metric('tag_count', ['order']) }} = 0 OR {{ Metric('tag_count', ['order']) }} >= 3", 90),
         ("{{ Metric('tag_count', ['order']) }} + {{ Metric('reviews', ['customer']) }} = 1", 40),
@@ -318,6 +353,29 @@ def test_order_without_customer(  # noqa: D103
     engine: EhatEngine, it_helpers: IntegrationTestHelpers, where: str, expected_revenue: Optional[int]
 ) -> None:
     _check_rows(engine, it_helpers.sql_client, ("revenue",), (where,), ((expected_revenue,),))
+
+
+@pytest.mark.parametrize(
+    "metric_name, values",
+    (
+        # The values for the orders 1, 2, 3 and 5, and for the tag without an order. Order 4 has no tags.
+        ("twice_the_weight_or_7", (18, 12, None, 2, 18)),
+        ("weight_per_tag_or_7", (3, 3, None, 1, 9)),
+    ),
+)
+def test_fill_value_of_formula(
+    engine: EhatEngine, it_helpers: IntegrationTestHelpers, metric_name: str, values: Sequence[Optional[int]]
+) -> None:
+    """A filter sees the same value as a query, and the fill value is for an order without any tags.
+
+    The weight of the tag of order 3 is unknown. A formula doesn't fill the values that its inputs don't have.
+    """
+    sql_client = it_helpers.sql_client
+    rows = tuple(zip((1, 2, 3, 5, None), values))
+    _check_rows(engine, sql_client, (metric_name,), (), rows, ("order",))
+    for comparison, revenue in (("IS NULL", 40), ("= 7", 80)):
+        where = f"{{{{ Metric('{metric_name}', ['order']) }}}} {comparison}"
+        _check_rows(engine, sql_client, ("revenue",), (where,), ((revenue,),))
 
 
 def test_other_queries(engine: EhatEngine, it_helpers: IntegrationTestHelpers) -> None:
@@ -332,3 +390,7 @@ def test_other_queries(engine: EhatEngine, it_helpers: IntegrationTestHelpers) -
     # Without metrics, the order of a tag is listed as well. One tag has no order, and it's counted in the row without an
     # order, as in any other group-by. That was so before missing rows became 0.
     _check_rows(engine, sql_client, (), (few_tags,), ((2,), (3,), (4,), (5,), (None,)), ("order",))
+    # The weight of that tag is 9, and an order that isn't there has no weight of 0.
+    for comparison, orders in ((">= 9", (1, None)), ("= 0", (4,)), ("IS NULL", (3,))):
+        where = f"{{{{ Metric('total_weight', ['order']) }}}} {comparison}"
+        _check_rows(engine, sql_client, (), (where,), tuple((order,) for order in orders), ("order",))

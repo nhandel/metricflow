@@ -19,7 +19,12 @@ FROM (
         , subq_12.listing__bookings
       FROM (
         SELECT
-          COALESCE(subq_11.listing__bookings, CASE WHEN COALESCE(subq_4.listing, subq_11.listing) IS NULL THEN NULL ELSE 0 END) AS listing__bookings
+          COALESCE(subq_11.listing__bookings, CASE
+            WHEN COALESCE(subq_4.listing, subq_11.listing) IS NULL
+              THEN NULL
+            WHEN subq_11.listing IS NULL
+              THEN 0
+          END) AS listing__bookings
           , COALESCE(subq_4.listing, subq_11.listing) AS listing
           , subq_4.lux_listing AS lux_listing
           , subq_4.listing__lux_listing AS listing__lux_listing
