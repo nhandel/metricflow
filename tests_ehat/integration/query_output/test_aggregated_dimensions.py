@@ -452,7 +452,7 @@ def test_tags_are_only_read_for_queries_that_need_them(engine: EhatEngine) -> No
 @pytest.mark.parametrize(
     "old, new, message",
     (
-        ("expr: amount, agg: average", 'expr: "EXISTS(order__tags)", agg: sum_boolean', "Measure `average_amount`"),
+        ("expr: amount, agg: average", 'expr: "EXISTS(order__tags)", agg: sum', "Measure `average_amount`"),
         ("expr: customer_id}\n  measures", 'expr: "EXISTS(order__tags)"}\n  measures', "Entity `customer`"),
         ("order_id IN (1, 2)", "EXISTS(order__tags WHERE tag_name = 'gift') OR amount > 1", "`is_order_1_or_2`"),
         ("order_id IN (1, 2)", "EXISTS(order__tags WHERE", "`is_order_1_or_2`"),

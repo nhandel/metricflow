@@ -95,6 +95,7 @@ _AGGREGATION_TO_SQL_FUNCTION = {
     AggregationType.AVERAGE: SqlFunction.AVERAGE,
     AggregationType.MIN: SqlFunction.MIN,
     AggregationType.MAX: SqlFunction.MAX,
+    AggregationType.STDDEV: SqlFunction.STDDEV_SAMP,
 }
 
 
@@ -626,10 +627,9 @@ class SemanticModelToDataSetConverter:
                 | AggregationType.MAX
                 | AggregationType.MIN_BY
                 | AggregationType.MAX_BY
+                | AggregationType.STDDEV
             ):
                 return value_expr
-            case AggregationType.SUM_BOOLEAN:
-                raise RuntimeError(f"`{agg.value}` should have been an error in the validation.")
             case _:
                 assert_values_exhausted(agg)
 

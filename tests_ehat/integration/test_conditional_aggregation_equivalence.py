@@ -42,7 +42,7 @@ logger = logging.getLogger(__name__)
             True,
         ),
         (
-            "multi_agg_sum_avg_min_max_count_sum_boolean",
+            "multi_agg_sum_avg_min_max_count_condition",
             (
                 "instant_booking_value",
                 "average_instant_booking_value",

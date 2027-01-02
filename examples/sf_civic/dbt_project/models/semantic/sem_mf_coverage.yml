@@ -43,9 +43,9 @@ semantic_models:
           use_discrete_percentile: true
           use_approximate_percentile: false
 
-  # 2. 311 Cases extension: agg: sum_boolean (#2) + agg: median (#1)
+  # 2. 311 Cases extension: agg: sum of a condition (#2) + agg: median (#1)
   - name: cases_311_mf_ext
-    description: "Additive 311 cases semantic model covering MetricFlow sum_boolean (cross-engine boolean predicate) and median resolution hours."
+    description: "Additive 311 cases semantic model covering a sum of a condition (cross-engine boolean predicate) and median resolution hours."
     model: ref('fct_311_cases')
     defaults:
       agg_time_dimension: case_opened_date
@@ -76,8 +76,8 @@ semantic_models:
         expr: service_name
     measures:
       - name: cases_311_closed_bool_sum
-        agg: sum_boolean
-        expr: "is_closed = 1"
+        agg: sum
+        expr: "CASE WHEN is_closed = 1 THEN 1 ELSE 0 END"
       - name: cases_311_resolution_hours_median
         agg: median
         expr: resolution_hours

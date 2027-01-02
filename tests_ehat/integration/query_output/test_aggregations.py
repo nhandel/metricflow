@@ -9,6 +9,7 @@ import datetime
 import logging
 import re
 from collections.abc import Iterator, Mapping, Sequence
+from decimal import Decimal
 
 import duckdb
 import pytest
@@ -497,8 +498,16 @@ def reference_database() -> Iterator[duckdb.DuckDBPyConnection]:
 
 def _as_text(rows: Sequence[Sequence[object]]) -> Sequence[Sequence[str]]:
     """Databases return different types for the same number, such as `15`, `15.0` and `Decimal('1.500')`."""
+    return sorted([_cell_as_text(value) for value in row] for row in rows)
+
+
+def _cell_as_text(value: object) -> str:
+    match value:
+        case float() | Decimal():
+            # The last digits can differ.
+            value = round(value, 7)
     # Drop zeros at the end, e.g. `1.500` is `1.5` and `15.0` is `15`.
-    return sorted([re.sub(r"\.0+$|(\.\d*?)0+$", r"\1", str(value)) for value in row] for row in rows)
+    return re.sub(r"\.0+$|(\.\d*?)0+$", r"\1", str(value))
 
 
 def _check_rows(

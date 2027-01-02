@@ -106,6 +106,7 @@ def _find_problems(manifest: PydanticSemanticManifest) -> Sequence[str]:
         ("agg: sum", "type: categorical, entity: order"),
         ("agg: average, expr: weight", "type: categorical, entity: order"),
         ("agg: median, expr: weight", "type: categorical, entity: order"),
+        ("agg: stddev, expr: weight", "type: categorical, entity: order"),
         ("agg: percentile, expr: weight, agg_params: {percentile: 0.9}", "type: categorical, entity: order"),
         ("agg: min, expr: tagged_at", f"{_TIME}, entity: order"),
         ("agg: MAX, expr: tagged_at", f"{_TIME}, entity: order"),
@@ -143,7 +144,7 @@ def test_loaded_fields(is_transformed: bool) -> None:
         ("agg: count", AggregationType.COUNT, None, None, None),
         ("agg: count, expr: tag_name", AggregationType.COUNT, "tag_name", None, None),
         ("agg: median, expr: weight", AggregationType.MEDIAN, "weight", None, None),
-        ("agg: sum_boolean, expr: weight > 1", AggregationType.SUM_BOOLEAN, "weight > 1", None, None),
+        ("agg: stddev, expr: weight", AggregationType.STDDEV, "weight", None, None),
         (
             "agg: max_by, expr: tag_name, where: weight > 1, agg_params: {order_by: tagged_at}",
             AggregationType.MAX_BY,
@@ -209,6 +210,7 @@ _LAST_LINE = "agg: count, agg_time_dimension: tagged_at}\n"
         ("agg: count, expr: 1", AggregationType.SUM, "1"),
         ("agg: count, expr: tag_name", AggregationType.SUM, "CASE WHEN tag_name IS NOT NULL THEN 1 ELSE 0 END"),
         ("agg: median, expr: weight", AggregationType.PERCENTILE, "weight"),
+        ("agg: stddev, expr: weight", AggregationType.STDDEV, "weight"),
         ("agg: sum", AggregationType.SUM, "some_measure"),
     ),
 )
@@ -429,11 +431,6 @@ _MEASURE_START = "Measure `some_measure` in semantic model `tags` isn't valid. "
             "Semantic model `tags` has no measure `order_count`. It's in `orders`, but a dimension can only use a measure of "
             "the same semantic model.",
         ),
-        (
-            "agg: sum_boolean, expr: weight > 1",
-            "type: categorical, measure: some_measure, entity: order",
-            "Measure `some_measure` has `agg: sum_boolean`. Use a measure with `agg: count` and a `where` instead.",
-        ),
         *(
             (
                 f"{measure}, expr: weight",
@@ -467,6 +464,7 @@ _MEASURE_START = "Measure `some_measure` in semantic model `tags` isn't valid. "
                 "sum",
                 "average",
                 "median",
+                "stddev",
                 "percentile, agg_params: {percentile: 0.5}",
             )
         ),
@@ -580,6 +578,10 @@ def test_same_name_as_measure() -> None:
 
 _ANY = "`any` is true or false, and the value of a metric has to be a number."
 _NO_FILL = "`fill_nulls_with` isn't available for `max_by`, as no row has that value."
+_NO_FILL_FOR_STDDEV = (
+    "`fill_nulls_with` isn't available for `stddev`, as there's no standard deviation for fewer than two values. 0 would say "
+    "that all values are the same."
+)
 _NO_AVERAGE = "`period_agg: average` isn't available for `max_by`."
 _NOT_A_BALANCE = "`max_by` can't have a `non_additive_dimension`, as it already chooses one row."
 
@@ -766,7 +768,14 @@ _TIME_DIMENSION_LINE = "    - {name: tagged_at, type: time, type_params: {time_g
     "metric_yaml", (_TAG_METRIC, _TO_DATE_METRIC, _OWN_LAST_WEIGHT_METRIC, _OWN_LAST_WEIGHT_TO_DATE_METRIC)
 )
 @pytest.mark.parametrize(
-    "measure", (_LAST_WEIGHT, f"{_LAST_WEIGHT}, where: weight > 1", "agg: count, where: weight > 1")
+    "measure",
+    (
+        _LAST_WEIGHT,
+        f"{_LAST_WEIGHT}, where: weight > 1",
+        "agg: count, where: weight > 1",
+        "agg: stddev, expr: weight",
+        "agg: stddev, expr: weight, where: weight > 1, non_additive_dimension: {name: tagged_at}",
+    ),
 )
 def test_valid_metric(measure: str, metric_yaml: str, is_transformed: bool) -> None:  # noqa: D103
     manifest = _build(
@@ -881,15 +890,16 @@ def test_metric_on_rows_that_cannot_be_used(
 def test_settings_that_do_not_work_with_one_row(
     metric_yaml: str, old: str, new: str, message: str, is_transformed: bool
 ) -> None:
-    """The same settings are fine for a sum."""
+    """The same settings are fine for a sum. A standard deviation can't have a fill value either."""
     changed_yaml = metric_yaml.replace(old, new)
     assert changed_yaml != metric_yaml
     for measure, metric, expected_problems in (
         (_LAST_WEIGHT, changed_yaml, [f"Metric `some_metric` isn't valid. {message}"]),
+        ("agg: sum, expr: weight", changed_yaml.replace(_BY_TIME, "agg: sum"), []),
         (
-            "agg: sum, expr: weight",
-            changed_yaml.replace(_BY_TIME, "agg: sum"),
-            [],
+            "agg: stddev, expr: weight",
+            changed_yaml.replace(_BY_TIME, "agg: stddev"),
+            [f"Metric `some_metric` isn't valid. {_NO_FILL_FOR_STDDEV}"] if message == _NO_FILL else [],
         ),
     ):
         manifest = _build(
@@ -930,12 +940,15 @@ def test_cumulative_settings_of_simple_metric(
 
 
 @pytest.mark.parametrize("is_transformed", (False, True))
-@pytest.mark.parametrize("agg", ("min_by", "max_by"))
-def test_conversion_metric(agg: str, is_transformed: bool) -> None:
+@pytest.mark.parametrize(
+    "aggregation",
+    (*(f"agg: {agg}, agg_params: {{order_by: tagged_at}}" for agg in ("min_by", "max_by")), "agg: stddev"),
+)
+def test_conversion_metric(aggregation: str, is_transformed: bool) -> None:
     """Conversion metrics count rows, which can have a `where`."""
     metric_yaml = _CONVERSION_METRIC.replace("base_measure: some_measure", "base_metric: {name: tag_count}")
     for measure, expected_errors in (
-        (f"agg: {agg}, expr: weight, agg_params: {{order_by: tagged_at}}", 1),
+        (f"{aggregation}, expr: weight", 1),
         ("agg: count, where: weight > 1", 0),
     ):
         manifest = _build(
@@ -946,7 +959,8 @@ def test_conversion_metric(agg: str, is_transformed: bool) -> None:
             is_transformed,
         ).semantic_manifest
         result = SemanticManifestValidator[PydanticSemanticManifest]().validate_semantic_manifest(manifest)
-        messages = [error.message for error in result.errors if "must be COUNT/SUM(1)/COUNT_DISTINCT" in error.message]
+        reason = "a conversion metric needs a number of events"
+        messages = [error.message for error in result.errors if reason in error.message]
         assert len(messages) == len(result.errors) == expected_errors
 
 

@@ -71,7 +71,7 @@ integration_test:
 ---
 integration_test:
   name: boolean_agg
-  description: Tests BOOLEAN/SUM_BOOLEAN aggregation.
+  description: Tests the sum of a condition.
   model: SIMPLE_MODEL
   metrics: ["instant_bookings"]
   group_bys: ["metric_time"]
