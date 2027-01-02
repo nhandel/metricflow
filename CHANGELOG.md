@@ -83,7 +83,7 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
   `competing_paths` of an `AMBIGUOUS_JOIN_PATH` error. If two semantic models give the same
   full name, the error has the names of the semantic models
 - `Dimension` and `TimeDimension` in a filter accept full names, such as `Dimension('order__customer__country')`
-- The [SF Civic example](examples/sf_civic/README.md), a dbt project with 390 metrics on San Francisco's open data
+- The [SF Civic example](examples/sf_civic/README.md), a dbt project with 391 metrics on San Francisco's open data
 
 ### Changed
 
@@ -136,6 +136,8 @@ Column names in the generated SQL are the same as in MetricFlow, including `mf_i
 - Return NULL for a total over no rows on ClickHouse, as on other engines, also if the column isn't `Nullable`.
   Previously, a sum was 0, an average was `nan`, the latest date was 1970-01-01, and `fill_nulls_with` had no effect
 - Group by the new name when a query renames a date in BigQuery, such as `metric_time__day` to `booked_on`. BigQuery rejected these queries
+- Fix two kinds of queries that BigQuery rejected: a metric with an offset that fills empty days, with a filter on a date or a column that isn't in the
+  grouping, such as `country = 'us' OR day = '2020-01-01'`, and a derived metric with a calculated group-by item in its formula, such as `metric_time__month`
 - Count each conversion once on Redshift. A conversion that matched base events on different nodes could be counted twice, as the SQL gave rows a random ID with `RANDOM()`. They're numbered now
 - Compare February 29 with February 28 of the year before on Redshift, as on the other engines, and not with March 1
 - Keep the decimals when averaging whole numbers on Redshift. The average of 1 and 2 was 1, and is 1.5 now

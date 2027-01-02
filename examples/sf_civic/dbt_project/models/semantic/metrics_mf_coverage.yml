@@ -94,6 +94,17 @@ metrics:
         join_to_timespine: true
         fill_nulls_with: 0
 
+  - name: eviction_notices_2_days_earlier
+    label: "Eviction Notices, 2 Days Earlier (Zero-Filled)"
+    description: "Eviction notices of two days earlier, with 0 for each day that has none."
+    type: derived
+    type_params:
+      expr: notices_2_days_earlier
+      metrics:
+        - name: eviction_notices_timespine_filled
+          alias: notices_2_days_earlier
+          offset_window: 2 days
+
   # --- Feature #9: Conversion metric with constant_properties AND calculation: conversions ---
   - name: permit_30d_conversions_same_geo
     label: "30-Day Building Permit Conversions (Same Located Geo, Raw Count)"
