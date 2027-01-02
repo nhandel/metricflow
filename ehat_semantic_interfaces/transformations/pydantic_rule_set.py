@@ -12,6 +12,7 @@ from ehat_semantic_interfaces.protocols import ProtocolHint
 from ehat_semantic_interfaces.transformations.add_input_metric_measures import (
     AddInputMetricMeasuresRule,
 )
+from ehat_semantic_interfaces.transformations.check_definition import CheckDefinitionRule
 from ehat_semantic_interfaces.transformations.convert_count import (
     ConvertCountMetricToSumRule,
     ConvertCountToSumRule,
@@ -104,7 +105,7 @@ class PydanticSemanticManifestTransformRuleSet(
 
     @property
     def primary_rules(self) -> Sequence[SemanticManifestTransformRule[PydanticSemanticManifest]]:  # noqa: D102
-        return (LowerCaseNamesRule(),)
+        return (LowerCaseNamesRule(), CheckDefinitionRule())
 
     @property
     def secondary_rules(self) -> Sequence[SemanticManifestTransformRule[PydanticSemanticManifest]]:  # noqa: D102

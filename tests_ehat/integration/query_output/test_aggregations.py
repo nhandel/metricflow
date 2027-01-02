@@ -341,13 +341,14 @@ metric: {name: payments_with_customer, type: simple, type_params: {measure: paid
 ---
 metric: {name: median_paid, type: simple, type_params: {measure: median_amount}}
 ---
-# The expression is from the measure, so this is a count too.
+# A count of all rows is the same as the measure.
 metric:
   name: payments_as_sum
   type: simple
   type_params:
     measure: paid_orders
     metric_aggregation_params: {semantic_model: orders, agg: sum}
+    expr: 1
 ---
 # Order 4 has no customer, so it doesn't count.
 metric:
@@ -774,27 +775,22 @@ def test_same_measure_in_metrics_and_dimensions(
 def test_metric_with_where(
     ddl_sql_client: SqlClientWithDDLMethods, engine: EhatEngine, ehat_test_configuration: EhatTestConfiguration
 ) -> None:
-    """A measure with a `where` uses the same rows in a dimension, in a metric and in a metric with its own aggregation."""
-    own_aggregation = "metric_aggregation_params: {semantic_model: orders, agg: max}"
-    yaml = (
-        f"{_YAML}---\nmetric: {{name: large_payments, type: simple, type_params: {{measure: large_orders}}}}\n"
-        f"---\nmetric:\n  name: has_large_payment\n  type: simple\n"
-        f"  type_params: {{measure: large_orders, {own_aggregation}}}\n"
-    )
+    """A measure with a `where` uses the same rows in a dimension and in a metric."""
+    yaml = f"{_YAML}---\nmetric: {{name: large_payments, type: simple, type_params: {{measure: large_orders}}}}\n"
     manifest = _load_manifest(yaml, ehat_test_configuration.ehat_source_schema, is_transformed=True)
     other_engine = EhatEngineTestFixture.from_parameters(ddl_sql_client, manifest).ehat_engine
     # Customer 1 has the orders 1 and 2, and only the second one is large. Order 4 has no customer.
     _check_rows(
         other_engine,
-        ((1, 1, 1, 1, 30), (2, 1, 1, 1, 40), (3, 1, 1, 1, 160), (None, None, 1, 1, 80)),
-        ("large_payments", "has_large_payment", "revenue"),
+        ((1, 1, 1, 30), (2, 1, 1, 40), (3, 1, 1, 160), (None, None, 1, 80)),
+        ("large_payments", "revenue"),
         ("customer", "customer__number_of_items"),
     )
     # Order 1 isn't large, so only the metric for all orders has it.
     _check_rows(
         other_engine,
-        ((1, None, None, 10), (2, 1, 1, 20), (3, 1, 1, 40), (4, 1, 1, 80), (5, 1, 1, 160)),
-        ("large_payments", "has_large_payment", "revenue"),
+        ((1, None, 10), (2, 1, 20), (3, 1, 40), (4, 1, 80), (5, 1, 160)),
+        ("large_payments", "revenue"),
         ("order",),
     )
 

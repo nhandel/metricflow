@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, replace
@@ -72,10 +73,12 @@ from ehat.sql.render.redshift import RedshiftSqlPlanRenderer
 from ehat.sql.render.snowflake import SnowflakeSqlPlanRenderer
 from ehat.sql.render.sql_plan_renderer import SqlPlanRenderer
 from ehat.sql.sql_table_collector import SqlTableCollector
+from ehat_pydantic_shim import ValidationError
 from ehat_semantic_interfaces.errors import ModelTransformError
 from ehat_semantic_interfaces.implementations.project_configuration import PydanticProjectConfiguration
 from ehat_semantic_interfaces.implementations.semantic_manifest import PydanticSemanticManifest
 from ehat_semantic_interfaces.naming.keywords import METRIC_TIME_ELEMENT_NAME
+from ehat_semantic_interfaces.parsing.parse_errors import find_parse_problems
 from ehat_semantic_interfaces.protocols import SavedQuery
 from ehat_semantic_interfaces.references import SemanticModelElementReference
 from ehat_semantic_interfaces.transformations.semantic_manifest_transformer import PydanticSemanticManifestTransformer
@@ -227,8 +230,13 @@ class EhatCompiler:
         """
         try:
             return cls(PydanticSemanticManifest.parse_raw(raw_json), dialect)
-        except ValueError as error:
-            issue = ValidationIssue("ERROR", "The manifest can't be parsed", context="", detail=str(error))
+        except ValidationError as error:
+            try:
+                document = json.loads(raw_json)
+            except ValueError:
+                document = None
+            detail = "\n".join(str(problem) for problem in find_parse_problems(error, document))
+            issue = ValidationIssue("ERROR", "The manifest can't be parsed", context="", detail=detail)
         empty_manifest = PydanticSemanticManifest(
             semantic_models=[], metrics=[], project_configuration=PydanticProjectConfiguration()
         )

@@ -199,7 +199,10 @@ class MetricMeasuresRule(SemanticManifestValidationRule[SemanticManifestT], Gene
     def _validate_metric_measure_references(metric: Metric, valid_measure_names: Set[str]) -> Sequence[ValidationIssue]:
         issues: List[ValidationIssue] = []
 
-        for measure_reference in metric.measure_references:
+        # `measure_references` are from `input_measures`. A manifest in JSON can have other names there.
+        for measure_reference in dict.fromkeys(
+            (*SharedMeasureAndMetricHelpers.get_direct_measure_references(metric), *metric.measure_references)
+        ):
             if measure_reference.element_name not in valid_measure_names:
                 issues.append(
                     ValidationError(
@@ -246,6 +249,13 @@ class MeasuresNonAdditiveDimensionRule(SemanticManifestValidationRule[SemanticMa
                 agg_time_dimension_reference = semantic_model.checked_agg_time_dimension_for_measure(measure.reference)
                 issues.extend(
                     SharedMeasureAndMetricHelpers.validate_non_additive_dimension(
+                        context=SemanticModelElementContext(
+                            file_context=FileContext.from_metadata(metadata=semantic_model.metadata),
+                            semantic_model_element=SemanticModelElementReference(
+                                semantic_model_name=semantic_model.name, element_name=measure.name
+                            ),
+                            element_type=SemanticModelElementType.MEASURE,
+                        ),
                         object=measure,
                         semantic_model=semantic_model,
                         non_additive_dimension=non_additive_dimension,
@@ -467,13 +477,6 @@ class MeasureAggregationRule(SemanticManifestValidationRule[SemanticManifestT], 
             ):
                 if problem not in problems_of_measures:
                     yield f"isn't valid. {problem}"
-        for semantic_model, measure in measures:
-            if measure.where is not None and semantic_model.name != aggregation_params.semantic_model:
-                yield (
-                    f"can't use measure `{measure.name}`. Its `where` is for the rows of semantic model "
-                    f"`{semantic_model.name}`, and the metric has its own aggregation of "
-                    f"`{aggregation_params.semantic_model}`."
-                )
         if aggregation_params.where is not None and aggregation_params.where not in {x.where for _, x in measures}:
             yield "isn't valid. `where` is only for measures. Use a `filter` in the metric instead."
         if MeasureAggregationRule._lacks_order_by(agg, aggregation_params.agg_params) and not any(

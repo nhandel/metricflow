@@ -57,7 +57,6 @@ def test_measure_with_create_metric_generates_metric_with_equivalent_agg_params(
               description: {measure_description}
               label: {measure_label}
               agg: {measure_agg}
-              agg: percentile
               agg_params:
                 percentile: 0.99
               agg_time_dimension: {measure_agg_time_dimension}

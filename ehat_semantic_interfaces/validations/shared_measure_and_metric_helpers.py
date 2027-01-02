@@ -2,10 +2,8 @@ from __future__ import annotations
 
 from typing import Iterable, List, Literal, Optional, Sequence, Union
 
-from typing_extensions import assert_never
-
 from ehat_semantic_interfaces.aggregated_dimensions import find_problem_with_row_key, find_reason_for_many_versions
-from ehat_semantic_interfaces.protocols import Metric
+from ehat_semantic_interfaces.protocols import Metric, MetricInput
 from ehat_semantic_interfaces.protocols.measure import (
     Measure,
     MeasureAggregationParameters,
@@ -14,16 +12,10 @@ from ehat_semantic_interfaces.protocols.measure import (
 from ehat_semantic_interfaces.protocols.semantic_model import SemanticModel
 from ehat_semantic_interfaces.references import (
     MeasureReference,
-    MetricModelReference,
     TimeDimensionReference,
 )
 from ehat_semantic_interfaces.type_enums import AggregationType, DimensionType
 from ehat_semantic_interfaces.validations.validator_helpers import (
-    FileContext,
-    MetricContext,
-    SemanticModelElementContext,
-    SemanticModelElementReference,
-    SemanticModelElementType,
     ValidationContext,
     ValidationError,
     ValidationIssue,
@@ -35,6 +27,7 @@ class SharedMeasureAndMetricHelpers:
 
     @staticmethod
     def validate_non_additive_dimension(  # noqa: D102
+        context: ValidationContext,
         object: Union[Measure, Metric],
         semantic_model: SemanticModel,
         non_additive_dimension: NonAdditiveDimensionParameters,
@@ -48,27 +41,11 @@ class SharedMeasureAndMetricHelpers:
             None,
         )
 
-        def get_context() -> Union[SemanticModelElementContext, MetricContext]:
-            if object_type_for_errors == "Metric":
-                return SemanticModelElementContext(
-                    file_context=FileContext.from_metadata(metadata=semantic_model.metadata),
-                    semantic_model_element=SemanticModelElementReference(
-                        semantic_model_name=semantic_model.name, element_name=object.name
-                    ),
-                    element_type=SemanticModelElementType.MEASURE,
-                )
-            elif object_type_for_errors == "Measure":
-                return MetricContext(
-                    file_context=FileContext.from_metadata(metadata=semantic_model.metadata),
-                    metric=MetricModelReference(metric_name=object.name),
-                )
-            assert_never(object_type_for_errors)
-
         if agg_time_dimension is None:
             # Sanity check, should never hit this
             issues.append(
                 ValidationError(
-                    context=get_context(),
+                    context=context,
                     message=(
                         f"{object_type_for_errors} '{object.name}' has a agg_time_dimension of "
                         f"{agg_time_dimension_reference.element_name} "
@@ -90,7 +67,7 @@ class SharedMeasureAndMetricHelpers:
         if matching_dimension is None:
             issues.append(
                 ValidationError(
-                    context=get_context(),
+                    context=context,
                     message=(
                         f"{object_type_for_errors} '{object.name}' has a non_additive_dimension with name "
                         f"'{non_additive_dimension.name}' that is not defined as a dimension in semantic "
@@ -103,7 +80,7 @@ class SharedMeasureAndMetricHelpers:
             if matching_dimension.type != DimensionType.TIME:
                 issues.append(
                     ValidationError(
-                        context=get_context(),
+                        context=context,
                         message=(
                             f"{object_type_for_errors} '{object.name}' has a non_additive_dimension with name"
                             f"'{non_additive_dimension.name}' "
@@ -121,7 +98,7 @@ class SharedMeasureAndMetricHelpers:
             ):
                 issues.append(
                     ValidationError(
-                        context=get_context(),
+                        context=context,
                         message=(
                             f"{object_type_for_errors} '{object.name}' has a non_additive_dimension with name "
                             f"'{non_additive_dimension.name}' that has a base time granularity "
@@ -136,7 +113,7 @@ class SharedMeasureAndMetricHelpers:
         if non_additive_dimension.window_choice not in {AggregationType.MIN, AggregationType.MAX}:
             issues.append(
                 ValidationError(
-                    context=get_context(),
+                    context=context,
                     message=(
                         f"{object_type_for_errors} '{object.name}' has a non_additive_dimension with an invalid "
                         f"'window_choice' of '{non_additive_dimension.window_choice.value}'. "
@@ -152,7 +129,7 @@ class SharedMeasureAndMetricHelpers:
         if len(intersected_entities) != len(window_groupings):
             issues.append(
                 ValidationError(
-                    context=get_context(),
+                    context=context,
                     message=(
                         f"{object_type_for_errors} '{object.name}' has a non_additive_dimension with an invalid "
                         "'window_groupings'. These entities "
@@ -173,6 +150,22 @@ class SharedMeasureAndMetricHelpers:
             conversion_params.conversion_measure if conversion_params is not None else None,
         )
         return tuple(input_measure.measure_reference for input_measure in input_measures if input_measure is not None)
+
+    @staticmethod
+    def get_metric_inputs(metric: Metric) -> Sequence[MetricInput]:
+        """Return the metrics that the metric is calculated from, for all types of metrics."""
+        type_params = metric.type_params
+        cumulative_params = type_params.cumulative_type_params
+        conversion_params = type_params.conversion_type_params
+        metric_inputs = (
+            type_params.numerator,
+            type_params.denominator,
+            *(type_params.metrics or ()),
+            cumulative_params.metric if cumulative_params is not None else None,
+            conversion_params.base_metric if conversion_params is not None else None,
+            conversion_params.conversion_metric if conversion_params is not None else None,
+        )
+        return tuple(metric_input for metric_input in metric_inputs if metric_input is not None)
 
     @staticmethod
     def find_problems_for_metrics(

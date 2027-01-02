@@ -119,8 +119,8 @@ def test_metric_with_measure_and_metric_agg_params_is_unchanged() -> None:
                 non_additive_dimension=None,
             ),
             expr="value",
-            join_to_timespine=False,
-            fill_nulls_with=None,
+            join_to_timespine=True,
+            fill_nulls_with=5,
         ),
     )
 
@@ -147,8 +147,8 @@ def test_metric_with_measure_and_metric_agg_params_is_unchanged() -> None:
     assert out.type_params.metric_aggregation_params.agg_time_dimension == "ds"
     assert out.type_params.expr == "value"
     # These are not changed
-    assert out.type_params.join_to_timespine is False
-    assert out.type_params.fill_nulls_with is None
+    assert out.type_params.join_to_timespine is True
+    assert out.type_params.fill_nulls_with == 5
 
 
 def test_metric_with_measure_only_gets_populated_and_referenced_metric_uses_values() -> None:

@@ -109,6 +109,9 @@ class NormalizeSqlRule(SemanticManifestTransformRule[PydanticSemanticManifest]):
             metric_type = metric.type
             if metric_type is MetricType.SIMPLE:
                 metric.type_params.expr = "1"
+                # The filter of the measure is also in the one of the metric, so they have to stay the same.
+                if metric.type_params.measure is not None:
+                    self._update_filter(metric.type_params.measure.filter)
             elif metric_type is MetricType.DERIVED:
                 referenced_metric_names = [
                     (input_metric.alias or input_metric.name) for input_metric in metric.type_params.metrics or ()
